@@ -180,7 +180,7 @@ export const register: Register = on => {
     const verb = isMessage ? 'message to' : isSession ? 'new session' : 'started'
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} backgroundColor="transparent" paddingX={1}>
         <Text color={dev.color} bold>
           {dev.dot} {dev.role} · {dev.label} · {verb}
         </Text>
@@ -199,7 +199,7 @@ export const register: Register = on => {
     const result = await next(e)
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} backgroundColor="transparent" paddingX={1}>
         <Text color={dev.color} bold>
           ↩ {dev.dot} {dev.role} · {dev.label} replied
         </Text>
@@ -225,7 +225,7 @@ export const register: Register = on => {
       : 'replied'
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} backgroundColor="transparent" paddingX={1}>
         <Text color={dev.color} bold>
           ↩ {dev.dot} {dev.role} · {dev.label} {what}
         </Text>

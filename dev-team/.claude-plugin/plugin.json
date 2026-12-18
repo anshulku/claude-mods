@@ -1,6 +1,6 @@
 {
   "name": "dev-team",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A Dev team pane (Usage with reset times, Devs, To-do) and color-coded devs, subagents or sessions, with replies in their color",
   "types": "./types/index.d.ts"
 }

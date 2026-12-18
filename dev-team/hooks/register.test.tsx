@@ -303,3 +303,14 @@ test('a note about a session that is no dev is left alone', async ($, on) => {
   expect(await note.find({ type: 'Text', text: /↩/ })).toBe(undefined)
   await note.unmount()
 })
+
+test("a dev's reply is outlined in its color, with no fill", async ($, on) => {
+  tools(on)
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'tester', description: 'Run the tests', prompt: 'x' } as any)
+  const report = await message($, { from: { name: 'tester' } })
+  const box = await report.find({ type: 'Box' })
+  expect(box?.props.borderColor).toBe('#22C55E')
+  expect(box?.props.borderStyle).toBe('round')
+  expect(box?.props.backgroundColor).toBe('transparent')
+  await report.unmount()
+})
