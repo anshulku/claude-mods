@@ -1,11 +1,14 @@
 {
   "name": "claude-mods",
-  "owner": { "name": "anshulku" },
+  "owner": {
+    "name": "anshulku"
+  },
   "plugins": [
     {
       "name": "dev-team",
       "source": "./dev-team",
-      "description": "A Dev team pane (Usage, Devs and To-do views) and color-coded dev agents in the chat"
+      "description": "A Dev team pane (Usage with reset times, Devs, To-do) and color-coded devs, subagents or sessions, with replies in their color"
     }
-  ]
+  ],
+  "description": "Mods for Claude Code"
 }

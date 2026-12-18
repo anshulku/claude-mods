@@ -2,52 +2,150 @@ import type { DevInfo, DevMap, Todos } from '../types'
 
 export const TODO_FILE = 'TODO.md'
 
-// One color per role; anything else gets a steady color from its name.
-const ROLE_COLORS: Record<string, string> = {
-  Builder: '#3B82F6',
-  Tester: '#10B981',
-  Reviewer: '#F59E0B',
-  Manager: '#A855F7',
+/**
+ * The palette: every color is one a dot emoji shows, so a dev's dot in a
+ * session title (the sidebar) and its color in the chat match.
+ */
+export const DOTS: { dot: string; color: string }[] = [
+  { dot: '🔵', color: '#3B82F6' },
+  { dot: '🟢', color: '#22C55E' },
+  { dot: '🟡', color: '#EAB308' },
+  { dot: '🟣', color: '#A855F7' },
+  { dot: '🟠', color: '#F97316' },
+  { dot: '🔴', color: '#EF4444' },
+  { dot: '🟤', color: '#A16207' },
+  { dot: '⚪', color: '#9CA3AF' },
+  { dot: '⚫', color: '#4B5563' },
+]
+
+// The first dev of each role gets its role's dot.
+const ROLE_DOTS: Record<string, string> = {
+  Builder: '🔵',
+  Tester: '🟢',
+  Reviewer: '🟡',
+  Manager: '🟣',
 }
-const EXTRA_COLORS = [
-  '#EC4899', '#06B6D4', '#84CC16', '#F97316', '#6366F1',
-  '#14B8A6', '#E11D48', '#8B5CF6', '#0EA5E9', '#CA8A04',
+
+const DOT_PATTERN = /^\s*(🔵|🟢|🟡|🟣|🟠|🔴|🟤|⚪|⚫)\s*/u
+
+export const colorOfDot = (dot: string) => DOTS.find(d => d.dot === dot)?.color ?? DOTS[0].color
+
+/** The dot a title starts with, if any. */
+export function dotIn(title: string): string | undefined {
+  return title.match(DOT_PATTERN)?.[1]
+}
+
+/** A title without its leading dot. */
+export const stripDot = (title: string) => title.replace(DOT_PATTERN, '').trim()
+
+/** The dev's name a session title starts with: "Krishna: rerun tests" → "Krishna". */
+export function nameInTitle(title: string): string {
+  const plain = stripDot(title)
+  const head = plain.split(/[:·—–-]\s/)[0]
+  return (head || plain).trim()
+}
+
+// The words that name a role; the first of them in a name or title wins, so
+// "fix review findings" is a Builder and "rerun tests after fixes" a Tester.
+const ROLE_WORDS: [string, RegExp][] = [
+  ['Reviewer', /review/],
+  ['Tester', /test|\bqa\b|verif/],
+  ['Manager', /manag|\blead/],
+  ['Builder', /build|\bdev\b|developer|implement|\bwrite|\bcode|\bfix/],
 ]
 
 export function roleOf(text: string): string {
   const t = text.toLowerCase()
-  if (/review/.test(t)) return 'Reviewer'
-  if (/test|qa\b|verify/.test(t)) return 'Tester'
-  if (/manag|lead/.test(t)) return 'Manager'
-  if (/build|dev|implement|write|code/.test(t)) return 'Builder'
-  return 'Helper'
+  let best = { role: 'Helper', at: Infinity }
+  for (const [role, word] of ROLE_WORDS) {
+    const at = t.search(word)
+    if (at >= 0 && at < best.at) best = { role, at }
+  }
+  return best.role
 }
 
-export function colorOf(role: string, name: string): string {
-  if (ROLE_COLORS[role]) return ROLE_COLORS[role]
+/** A steady dot for a name, when no dev map is at hand. */
+export function dotOf(role: string, name: string): string {
+  if (ROLE_DOTS[role]) return ROLE_DOTS[role]
   let hash = 0
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
-  return EXTRA_COLORS[hash % EXTRA_COLORS.length]
+  const extras = DOTS.filter(d => !Object.values(ROLE_DOTS).includes(d.dot))
+  return extras[hash % extras.length].dot
 }
 
 /**
- * A new dev's color: its role's color while no other dev has it, else the
- * first color no dev has yet, so every dev in the session has its own.
+ * A new dev's dot: the one its title already starts with (the Manager's
+ * choice), else its role's while no other dev has it, else the first one no
+ * dev has yet, so every dev in the session has its own.
  */
-export function pickColor(map: DevMap, role: string, name: string): string {
-  const used = new Set(Object.values(map).map(d => d.color))
-  const first = ROLE_COLORS[role]
+export function pickDot(map: DevMap, role: string, name: string, title = ''): string {
+  const chosen = dotIn(title)
+  if (chosen) return chosen
+  const used = new Set(Object.values(map).map(d => d.dot))
+  const first = ROLE_DOTS[role]
   if (first && !used.has(first)) return first
-  const free = [...Object.values(ROLE_COLORS), ...EXTRA_COLORS].find(c => !used.has(c))
-  return free ?? colorOf(role, name)
+  const free = DOTS.find(d => !used.has(d.dot))
+  return free?.dot ?? dotOf(role, name)
 }
 
-/** The dev a key names (tool_use_id, agentId or name), else one made up from the name. */
+/** The keys a dev's name or title is looked up by. */
+export const keyOf = (text: string) => stripDot(text).toLowerCase()
+
+/** The dev any of these keys names, else undefined. */
+export function findDev(map: DevMap, ...keys: (string | undefined)[]): DevInfo | undefined {
+  for (const key of keys) {
+    if (!key) continue
+    const found = map[key] ?? map[keyOf(key)] ?? map[keyOf(nameInTitle(key))]
+    if (found) return found
+  }
+  return undefined
+}
+
+/** The dev a key names, else one made up from the name. */
 export function devFor(map: DevMap, key: string | undefined, name: string): DevInfo {
-  const known = (key && map[key]) || map[name]
+  const known = findDev(map, key, name)
   if (known) return known
   const role = roleOf(name)
-  return { label: name, role, color: colorOf(role, name) }
+  const dot = dotIn(name) ?? dotOf(role, name)
+  return { label: stripDot(name), role, dot, color: colorOfDot(dot), kind: 'agent' }
+}
+
+/** One dev under all the keys it can be met by. */
+export function withDev(map: DevMap, dev: DevInfo, keys: (string | undefined)[]): DevMap {
+  const next = { ...map }
+  for (const key of keys) if (key) next[keyOf(key)] = dev
+  for (const key of keys) if (key) next[key] = dev
+  return next
+}
+
+/** Every dev once, sessions and subagents, in the order they started. */
+export function uniqueDevs(map: DevMap): DevInfo[] {
+  const seen = new Map<string, DevInfo>()
+  for (const dev of Object.values(map)) seen.set(`${dev.kind}:${dev.label}`, dev)
+  return [...seen.values()].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
+}
+
+/**
+ * The session a Manager-side note is about: the title quoted in
+ * `The session "<title>" you started`, as the app writes it.
+ */
+export function sessionTitleIn(text: string): string | undefined {
+  return text.match(/[Tt]he session "([^"]+)"/)?.[1]
+}
+
+/** When a limit resets, as "Fri 3:00 PM (in 2h 14m)"; undefined when it can't be read. */
+export function resetText(resetsAt: string | undefined, now = Date.now()): string | undefined {
+  if (!resetsAt) return undefined
+  const asNumber = Number(resetsAt)
+  const ms = Number.isFinite(asNumber) ? (asNumber < 1e12 ? asNumber * 1000 : asNumber) : Date.parse(resetsAt)
+  if (!Number.isFinite(ms)) return undefined
+  const when = new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  const left = Math.max(0, Math.round((ms - now) / 60000))
+  const days = Math.floor(left / 1440)
+  const hours = Math.floor((left % 1440) / 60)
+  const minutes = left % 60
+  const span = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
+  return `${when} (in ${span})`
 }
 
 export const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
@@ -80,3 +178,6 @@ export function barStyle(surface: string) {
     height: isTerminal ? 1 : 0.3,
   }
 }
+
+/** Whether a session runs inside a dev's worktree, rather than the Manager's folder. */
+export const isDevWorktree = (cwd: string) => /\/\.claude\/worktrees\//.test(cwd)

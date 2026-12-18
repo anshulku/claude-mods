@@ -2,7 +2,22 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { DevInfo, DevMap, DevRow, Snapshot, Todos } from '../types'
-import { TODO_FILE, devFor, parseTodo, pickColor, roleOf, toggleLine } from './shared'
+import {
+  TODO_FILE,
+  colorOfDot,
+  devFor,
+  findDev,
+  isDevWorktree,
+  nameInTitle,
+  parseTodo,
+  pickDot,
+  roleOf,
+  sessionTitleIn,
+  stripDot,
+  toggleLine,
+  uniqueDevs,
+  withDev,
+} from './shared'
 import { VIEWS } from './views/views'
 
 const PANE = 'dev-team'
@@ -10,15 +25,21 @@ const PANE = 'dev-team'
 // Change a shape tag when that value's fields change: it declines what an
 // earlier version stored, which outlives a reload.
 const snapshot = atom({ plugin: 'dev-team', key: 'snapshot' } as const, null as Snapshot | null, {
-  shape: 'snapshot-2',
+  shape: 'snapshot-3',
 })
-const emptyDevs: DevMap = {}
-const devs = atom({ plugin: 'dev-team', key: 'devs' } as const, emptyDevs, { shape: 'devs-1' })
 const view = atom({ plugin: 'dev-team', key: 'view' } as const, 'usage', { shape: 'view-1' })
 const emptyTodos: Todos = { isFound: false, lines: [] }
 const todos = atom({ plugin: 'dev-team', key: 'todos' } as const, emptyTodos, {
   shape: 'todos-1',
 })
+const emptyDevs: DevMap = {}
+const devs = atom({ plugin: 'dev-team', key: 'devs' } as const, emptyDevs, { shape: 'devs-2' })
+
+/** The app's tool that starts a session, whatever server prefix it carries. */
+const isStartSession = (tool: string) => /(^|__)start_session$/.test(tool)
+const isSendMessage = (tool: string) => tool === 'SendMessage'
+
+type SessionInput = { name?: string; title?: string; prompt?: string; proposal_id?: string }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -31,22 +52,34 @@ export const register: Register = on => {
       const usage = await $.session.usage()
       const agents = await $.agent.list()
       const known = await read($, devs)
-      const rows: DevRow[] = agents
+      const agentRows: DevRow[] = agents
         .filter(a => a.taskStatus !== 'killed')
         .slice(-12)
         .map(a => {
-          const label = a.name ?? a.description ?? a.type
-          const dev = devFor(known, a.id, label)
+          const dev = devFor(known, a.id, a.name ?? a.description ?? a.type)
           return {
             id: a.id,
             label: dev.label,
             role: dev.role,
             color: dev.color,
+            dot: dev.dot,
+            kind: 'agent' as const,
             status: a.status,
             tokens: a.tokenCount,
             window: a.contextWindowSize,
           }
         })
+      const sessionRows: DevRow[] = uniqueDevs(known)
+        .filter(d => d.kind === 'session')
+        .map(d => ({
+          id: d.sessionId ?? d.label,
+          label: d.label,
+          role: d.role,
+          color: d.color,
+          dot: d.dot,
+          kind: 'session' as const,
+          status: 'own session (see sidebar)',
+        }))
       const fresh: Snapshot = {
         context: {
           tokens: usage.context.tokens,
@@ -56,9 +89,10 @@ export const register: Register = on => {
         limits: usage.rateLimits.map(r => ({
           label: r.kind.replace(/_/g, ' '),
           percent: r.percentUsed,
+          resetsAt: r.resetsAt,
         })),
         usd: usage.cost?.usd,
-        devs: rows,
+        devs: [...sessionRows, ...agentRows],
       }
       await update($, snapshot, () => fresh)
     }
@@ -78,7 +112,9 @@ export const register: Register = on => {
     }
     refresh()
     $.clock.every(5000, refresh)
-    void $.ui.open({ id: PANE, title: 'Dev team' })
+    // Only the Manager opens the pane by itself; a dev's session, in its own
+    // worktree, opens it only on /dev-team.
+    if (!isDevWorktree(e.cwd)) void $.ui.open({ id: PANE, title: 'Dev team' })
 
     return next(e)
   })
@@ -89,47 +125,75 @@ export const register: Register = on => {
     return { text: 'Dev team pane opened.' }
   })
 
-  // When the Manager starts a dev, give it its own color and remember it.
-  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const name = e.name ?? e.description ?? 'dev'
-    const role = roleOf(`${e.name ?? ''} ${e.description ?? ''} ${e.subagent_type ?? ''}`)
-    let dev: DevInfo = { label: name, role, color: '' }
+  // When the Manager starts a dev (a subagent or a session), give it its own
+  // color and remember it under every key its rows and replies can carry.
+  on('tool.call', async ($, e, next) => {
+    const isAgent = e.tool === 'Agent'
+    const isSession = isStartSession(e.tool)
+    if (!isAgent && !isSession) return next(e)
+
+    const input = e as unknown as { name?: string; description?: string; subagent_type?: string } & SessionInput
+    if (isSession && input.proposal_id && !input.title) return next(e)
+    const title = input.title ?? ''
+    const name = isSession
+      ? (input.name ?? (title ? nameInTitle(title) : 'dev'))
+      : (input.name ?? input.description ?? 'dev')
+    const role = roleOf(`${name} ${title} ${input.description ?? ''} ${input.subagent_type ?? ''}`)
+    const startedAt = Date.now()
+    let dev: DevInfo = { label: stripDot(isSession && title ? nameInTitle(title) : name), role, color: '', dot: '', kind: isSession ? 'session' : 'agent', startedAt }
     await update($, devs, map => {
-      dev = { ...dev, color: pickColor(map ?? {}, role, name) }
-      return { ...map, [e.tool_use_id]: dev, [name]: dev }
+      const dot = pickDot(map ?? {}, role, name, title)
+      dev = { ...dev, dot, color: colorOfDot(dot) }
+      return withDev(map ?? {}, dev, [e.tool_use_id, name, title, nameInTitle(title || name)])
     })
+
     const ran = await next(e)
+    const said = JSON.stringify(ran.result ?? '')
     const agentId = (ran.result as { agentId?: string } | undefined)?.agentId
-    if (agentId) await update($, devs, map => ({ ...map, [agentId]: dev }))
+    const sessionId = said.match(/(local_[0-9a-f-]{8,})/)?.[1]
+    if (agentId) await update($, devs, map => withDev(map, dev, [agentId]))
+    if (sessionId) {
+      dev = { ...dev, sessionId }
+      await update($, devs, map => withDev(map, dev, [e.tool_use_id, name, title, nameInTitle(title || name), sessionId]))
+    }
 
     return ran
   })
 
-  // The dev's call row: a colored border and label.
+  // The row where the Manager starts or messages a dev: its colored border and label.
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    if (e.props.tool !== 'Agent') return next(e)
+    const { tool } = e.props
+    const isAgent = tool === 'Agent'
+    const isSession = isStartSession(tool)
+    const isMessage = isSendMessage(tool)
+    if (!isAgent && !isSession && !isMessage) return next(e)
 
-    const input = (e.props.input ?? {}) as { name?: string; description?: string }
-    const dev = devFor(await read($, devs), e.props.tool_use_id, input.name ?? input.description ?? 'dev')
+    const input = (e.props.input ?? {}) as { name?: string; description?: string; to?: string } & SessionInput
+    const known = await read($, devs)
+    const dev = isMessage
+      ? findDev(known, input.to)
+      : (findDev(known, e.props.tool_use_id) ??
+        devFor(known, undefined, input.title ? nameInTitle(input.title) : (input.name ?? input.description ?? 'dev')))
+    if (!dev) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const row = await next(e)
+    const verb = isMessage ? 'message to' : isSession ? 'new session' : 'started'
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
         <Text color={dev.color} bold>
-          ● {dev.role} · {dev.label}
+          {dev.dot} {dev.role} · {dev.label} · {verb}
         </Text>
         {row}
       </Box>
     )
   })
 
-  // A foreground dev's answer, under its call row.
+  // A foreground subagent's answer, under its call row.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     if (e.props.tool !== 'Agent') return next(e)
 
-    const known = await read($, devs)
-    const dev = known[e.props.tool_use_id]
+    const dev = (await read($, devs))[e.props.tool_use_id]
     if (!dev) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const result = await next(e)
@@ -137,30 +201,33 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
         <Text color={dev.color} bold>
-          ↩ {dev.role} · {dev.label} replied
+          ↩ {dev.dot} {dev.role} · {dev.label} replied
         </Text>
         {result}
       </Box>
     )
   })
 
-  // A background dev's report or "finished" notice in the Manager's chat.
+  // A dev's report in the Manager's chat: a background subagent's hand-back or
+  // finished notice, or a session dev's message or turn note.
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
-    const { from, task } = e.props
-    if (!from && !task) return next(e)
+    const { from, task, text, origin } = e.props
+    if (origin.kind === 'composer') return next(e)
 
     const known = await read($, devs)
-    const key = task?.toolUseId ?? task?.id
-    const dev = (key && known[key]) || (from && known[from.name]) || undefined
+    const quoted = sessionTitleIn(text ?? '')
+    const dev = findDev(known, task?.toolUseId, task?.id, from?.name, quoted)
     if (!dev) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const row = await next(e)
-    const what = task ? `finished${task.status && task.status !== 'completed' ? ` (${task.status})` : ''}` : 'replied'
+    const what = task
+      ? `finished${task.status && task.status !== 'completed' ? ` (${task.status})` : ''}`
+      : 'replied'
 
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
         <Text color={dev.color} bold>
-          ↩ {dev.role} · {dev.label} {what}
+          ↩ {dev.dot} {dev.role} · {dev.label} {what}
         </Text>
         {row}
       </Box>

@@ -1,4 +1,4 @@
-import { pct } from '../shared'
+import { pct, resetText } from '../shared'
 import { Bar } from './bar'
 import type { View } from './index'
 
@@ -25,6 +25,7 @@ export const usage: View = {
               Usage ({l.label}): {pct(l.percent)}%
             </Text>
             {Bar({ ui, surface, percent: l.percent, color: l.percent >= 85 ? '#EF4444' : '#10B981' })}
+            {resetText(l.resetsAt) !== undefined && <Text dimColor>Resets {resetText(l.resetsAt)}</Text>}
           </Box>
         ))}
         {snap.usd !== undefined && <Text dimColor>Est. cost: ${snap.usd.toFixed(2)}</Text>}

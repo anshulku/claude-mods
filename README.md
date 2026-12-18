@@ -4,7 +4,7 @@ A collection of mods for Claude Code. Each folder is one mod; install only the o
 
 | Mod | What it does |
 |---|---|
-| [dev-team](dev-team) | A **Dev team** pane on the right with a dropdown: **Usage** (leader context, plan usage, cost), **Devs** (each helper agent in its color, with status and a token bar) and **To-do** (the project's `TODO.md`, click to tick items off). In the chat, every dev gets **its own color**: its call row shows `● Builder · settings-screen`, and when it reports back, its reply shows `↩ Builder · settings-screen replied` in the same color, so you can tell which dev answered at a glance. |
+| [dev-team](dev-team) | For a Manager session that runs a team of devs. Every dev gets **its own color and dot** (🔵 🟢 🟡 🟣 🟠 🔴 🟤 ⚪ ⚫), whether it is a subagent or a session of its own. The row where the Manager starts or messages a dev shows `🟢 Tester · Krishna · new session`, and when the dev reports back, its reply shows `↩ 🟢 Tester · Krishna replied` in the same color. A **Dev team** pane on the right has a dropdown: **Usage** (leader context, plan usage with the day and time each limit resets, cost estimate), **Devs** (every dev in its color; subagents with a token bar) and **To-do** (the project's `TODO.md`, click to tick items off). |
 
 ## Install
 
@@ -14,22 +14,37 @@ At the prompt of a Claude Code terminal session:
 /plugin install dev-team --marketplace anshulku/claude-mods
 ```
 
-Answer `y` to add the marketplace, then pick a scope (user scope = every session).
-
 From a shell:
 
 ```bash
-claude plugin install dev-team --marketplace anshulku/claude-mods
+claude plugin marketplace add anshulku/claude-mods
+claude plugin install dev-team@claude-mods --scope user
 ```
 
-In the desktop app, where `/plugin` does not run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `anshulku/claude-mods`, then **Add plugin**.
+Then start a new session. To update later:
+
+```bash
+claude plugin marketplace update claude-mods
+claude plugin update dev-team@claude-mods
+```
 
 ## Using dev-team
 
-- The pane opens on its own; type `/dev-team` to reopen it.
-- Roles come from the dev's name or description: *build/dev* → Builder, *test/verify* → Tester, *review* → Reviewer, *manager/lead* → Manager. The first dev of each role gets that role's color (Builder blue, Tester green, Reviewer amber, Manager purple); every other dev gets its own unused color, so no two devs in a session share one.
-- Name your devs (the Agent tool's `name`, e.g. `builder-login`) so their labels are clear.
-- The To-do view reads `TODO.md` in the project folder: headings (`# Settings`) and items (`- [ ] Add settings screen`). Ask your Leader to keep it up to date.
+- The pane opens by itself in the Manager's session (not in a dev's worktree); type `/dev-team` to reopen it.
+- **Colors and dots.** A session dev whose title starts with a dot (`🟠 Krishna: rerun tests`) takes that dot's color, so the sidebar and the chat match. Otherwise the first dev of each role gets the role's dot (Builder 🔵, Tester 🟢, Reviewer 🟡, Manager 🟣), and every other dev the first dot no dev has yet.
+- **Roles** come from the first role word in the dev's name or title: *review* → Reviewer, *test/verify* → Tester, *manager/lead* → Manager, *build/dev/implement/fix* → Builder; none → Helper.
+- **Session devs** show in the Devs view by name and color; their token use lives in their own session, which a mod cannot read.
+- The sidebar itself belongs to the app: a mod cannot color it, which is why the dot goes in the title.
+- **Est. cost** is what the tokens would cost at API prices (as `/cost` shows), not a bill: on a subscription the usage bars and their reset times are what count.
+- The To-do view reads `TODO.md` in the project folder: headings (`# Settings`) and items (`- [ ] Add settings screen`).
+
+### A line for your Manager's prompt
+
+```text
+Give every dev a dot no other dev has, from 🔵 🟢 🟡 🟣 🟠 🔴 🟤 ⚪ ⚫ (Builder 🔵, Tester 🟢,
+Reviewer 🟡 for the first of each), and start its session title with it and its name,
+e.g. "🟢 Krishna: rerun the login tests". Keep a dev's dot for as long as it works for us.
+```
 
 ## Adding a mod
 

@@ -11,17 +11,17 @@ export const devs: View = {
     return (
       <Box flexDirection="column" gap={1}>
         {list.map(d => {
-          const color = d.color
-          const share = d.window ? (d.tokens / d.window) * 100 : 0
+          const share = d.window && d.tokens !== undefined ? (d.tokens / d.window) * 100 : 0
           return (
             <Box flexDirection="column">
-              <Text color={color} bold>
-                ● {d.role} · {d.label}
+              <Text color={d.color} bold>
+                {d.dot} {d.role} · {d.label}
               </Text>
               <Text dimColor>
-                {d.status} · {d.tokens.toLocaleString()} tokens
+                {d.kind === 'session' ? 'session' : 'subagent'} · {d.status}
+                {d.tokens !== undefined ? ` · ${d.tokens.toLocaleString()} tokens` : ''}
               </Text>
-              {d.window !== undefined && Bar({ ui, surface, percent: share, color })}
+              {d.window !== undefined && Bar({ ui, surface, percent: share, color: d.color })}
             </Box>
           )
         })}

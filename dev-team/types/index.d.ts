@@ -1,9 +1,24 @@
-export type Bar = { label: string; percent: number }
+/** A usage limit: its name, how full it is, and when it resets (as the API reported it). */
+export type Bar = { label: string; percent: number; resetsAt?: string }
 
 /** One dev the Manager started: how its rows and replies are labelled and colored. */
-export type DevInfo = { label: string; role: string; color: string }
+export type DevInfo = {
+  label: string
+  role: string
+  color: string
+  /** The dot emoji that matches `color`, as the sidebar title shows it. */
+  dot: string
+  /** A subagent inside this session, or a session of its own. */
+  kind: 'agent' | 'session'
+  /** For a session dev: its session id, once the app has answered with it. */
+  sessionId?: string
+  startedAt?: number
+}
 
-/** Each dev, under its Agent call's tool_use_id, its agentId and its name. */
+/**
+ * Each dev under every key it can be met by: its call's tool_use_id, a
+ * subagent's agentId, a session's id, its name, its title (lower case).
+ */
 export type DevMap = Record<string, DevInfo>
 
 export type DevRow = {
@@ -11,8 +26,10 @@ export type DevRow = {
   label: string
   role: string
   color: string
+  dot: string
+  kind: 'agent' | 'session'
   status: string
-  tokens: number
+  tokens?: number
   window?: number
 }
 
