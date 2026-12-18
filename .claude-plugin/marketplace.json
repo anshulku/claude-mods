@@ -1,0 +1,11 @@
+{
+  "name": "claude-mods",
+  "owner": { "name": "anshulku" },
+  "plugins": [
+    {
+      "name": "dev-team",
+      "source": "./dev-team",
+      "description": "A Dev team pane (Usage, Devs and To-do views) and color-coded dev agents in the chat"
+    }
+  ]
+}

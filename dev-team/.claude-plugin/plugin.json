@@ -1,0 +1,6 @@
+{
+  "name": "dev-team",
+  "version": "0.2.0",
+  "description": "A Dev team pane (Usage, Devs and To-do views) and color-coded dev agents in the chat",
+  "types": "./types/index.d.ts"
+}
