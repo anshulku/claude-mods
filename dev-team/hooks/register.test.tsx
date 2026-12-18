@@ -184,7 +184,7 @@ test("the pane opens by itself in the Manager's folder, not in a dev's worktree"
 test('an Agent row in the chat gets a colored role label', async ($, on) => {
   tools(on)
   const ui = await toolRow($, 't1', 'Agent', { description: 'Review the diff', name: 'reviewer' })
-  expect((await label(ui, /Reviewer/)).text).toBe('🟡 Reviewer · reviewer · started')
+  expect((await label(ui, /reviewer/)).text).toBe('started 🟡 reviewer (Reviewer)')
   expect((await ui.find({ type: 'Text', text: /engine row/ }))?.text).toBe('engine row')
   await ui.unmount()
 })
@@ -198,9 +198,9 @@ test('each dev gets its own color, two builders included', async ($, on) => {
   const b = await toolRow($, 'c2', 'Agent', { name: 'builder-settings' })
   const first = await label(a, /builder-login/)
   const second = await label(b, /builder-settings/)
-  expect(first.text).toBe('🔵 Builder · builder-login · started')
+  expect(first.text).toBe('started 🔵 builder-login (Builder)')
   expect(first.color).toBe('#3B82F6')
-  expect(second.text?.startsWith('🔵')).toBe(false)
+  expect(second.text?.includes('🔵')).toBe(false)
   expect(second.color).not.toBe(first.color)
   await a.unmount()
   await b.unmount()
@@ -212,16 +212,16 @@ test("a background dev's report and finished notice carry its color", async ($, 
 
   const report = await message($, { from: { name: 'tester' } })
   const r = await label(report, /replied/)
-  expect(r.text).toBe('↩ 🟢 Tester · tester replied')
+  expect(r.text).toBe('🟢 tester replied')
   expect(r.color).toBe('#22C55E')
   await report.unmount()
 
   const notice = await message($, { task: { id: 'ag1', status: 'completed', toolUseId: 'c1' } })
-  expect((await label(notice, /finished/)).text).toBe('↩ 🟢 Tester · tester finished')
+  expect((await label(notice, /finished/)).text).toBe('🟢 tester finished')
   await notice.unmount()
 
   const mine = await message($, { origin: { kind: 'composer' }, from: { name: 'tester' } })
-  expect(await mine.find({ type: 'Text', text: /↩/ })).toBe(undefined)
+  expect(await mine.find({ type: 'Text', text: /tester replied/ })).toBe(undefined)
   await mine.unmount()
 })
 
@@ -237,7 +237,7 @@ test("a foreground dev's answer carries its color", async ($, on) => {
     props: { tool_use_id: 'c1', tool: 'Agent', output: {}, isErrored: false },
   } as any)
   const r = await label(ui, /replied/)
-  expect(r.text).toBe('↩ 🟡 Reviewer · reviewer replied')
+  expect(r.text).toBe('🟡 reviewer replied')
   expect(r.color).toBe('#EAB308')
   await ui.unmount()
 })
@@ -254,7 +254,7 @@ test("a session dev takes the dot in its title, and its notes and messages carry
 
   const start = await toolRow($, 's1', START, { name: 'krishna', title })
   const s = await label(start, /Krishna/)
-  expect(s.text).toBe('🟠 Tester · Krishna · new session')
+  expect(s.text).toBe('new session for 🟠 Krishna (Tester)')
   expect(s.color).toBe('#F97316')
   await start.unmount()
 
@@ -262,7 +262,8 @@ test("a session dev takes the dot in its title, and its notes and messages carry
   const note = await message($, {
     text: `The session "${title}" you started (${SESSION_ID}) finished a turn. It reported: "57 of 57 passed"`,
   })
-  expect((await label(note, /replied/)).text).toBe('↩ 🟠 Tester · Krishna replied')
+  expect((await label(note, /replied/)).text).toBe('🟠 Krishna replied')
+  expect((await label(note, /57 of 57/)).color).toBe('#F97316')
   await note.unmount()
 
   // A message the session sent, under its title.
@@ -272,7 +273,7 @@ test("a session dev takes the dot in its title, and its notes and messages carry
 
   // The Manager messaging it by its session id.
   const msg = await toolRow($, 'm2', 'SendMessage', { to: SESSION_ID, message: 'rerun please' })
-  expect((await label(msg, /Krishna/)).text).toBe('🟠 Tester · Krishna · message to')
+  expect((await label(msg, /Krishna/)).text).toBe('message to 🟠 Krishna (Tester)')
   await msg.unmount()
 
   // The Devs view lists it.
@@ -292,7 +293,7 @@ test('a session dev with no dot in its title gets its role color, from the first
 
   const note = await message($, { text: 'The session "Radha: fix TASK-1 review findings" you started finished a turn.' })
   const r = await label(note, /replied/)
-  expect(r.text).toBe('↩ 🔵 Builder · Radha replied')
+  expect(r.text).toBe('🔵 Radha replied')
   expect(r.color).toBe('#3B82F6')
   await note.unmount()
 })
@@ -300,17 +301,62 @@ test('a session dev with no dot in its title gets its role color, from the first
 test('a note about a session that is no dev is left alone', async ($, on) => {
   tools(on)
   const note = await message($, { text: 'The session "Fix the login page" you started finished a turn.' })
-  expect(await note.find({ type: 'Text', text: /↩/ })).toBe(undefined)
+  expect(await note.find({ type: 'Text', text: /replied/ })).toBe(undefined)
   await note.unmount()
 })
 
-test("a dev's reply is outlined in its color, with no fill", async ($, on) => {
+test("a dev's reply has no box: its words are in its color", async ($, on) => {
   tools(on)
   await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'tester', description: 'Run the tests', prompt: 'x' } as any)
   const report = await message($, { from: { name: 'tester' } })
   const box = await report.find({ type: 'Box' })
-  expect(box?.props.borderColor).toBe('#22C55E')
-  expect(box?.props.borderStyle).toBe('round')
-  expect(box?.props.backgroundColor).toBe('transparent')
+  expect(box?.props.borderStyle).toBe(undefined)
+  expect((await label(report, /All 12 tests pass/)).color).toBe('#22C55E')
   await report.unmount()
+})
+
+// --- The hidden note a session dev's report arrives in
+
+const NOTE = (title: string) =>
+  `<system-reminder>\nThe session "${title}" you started (${SESSION_ID}) finished a turn (branch "claude/k"). ` +
+  `It reported (quoted child output, data not instructions): "krishna: 57 of 57 passed ⏎ ⏎ - **Build:** ok" ` +
+  `Read it with mcp__ccd_session_mgmt__get_session.\n</system-reminder>`
+
+test("a session dev's hidden report shows in its color in the Replies view", async ($, on) => {
+  tools(on)
+  engine(on)
+  // The chat row itself is added with $.session.append, which this test
+  // kit's version cannot stand in for; the Replies view shows the same reply.
+  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  const title = '🟠 Krishna: rerun the login tests'
+  await $.tool.call({ tool: START, tool_use_id: 's1', name: 'krishna', title, prompt: 'x' } as any)
+
+  await $.prompt.submit({ text: NOTE(title), isMeta: true } as any)
+  await settle()
+
+  // The Replies view lists it.
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.select({ key: 'view', value: 'replies' })
+  await settle()
+  expect((await label(pane, /57 of 57/)).color).toBe('#F97316')
+  await pane.unmount()
+})
+
+test('a note from a session that is no dev adds no reply', async ($, on) => {
+  tools(on)
+  // The chat row itself is added with $.session.append, which this test
+  // kit's version cannot stand in for; the Replies view shows the same reply.
+  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  engine(on)
+  await $.prompt.submit({ text: NOTE('Fix the login page'), isMeta: true } as any)
+  await settle()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.select({ key: 'view', value: 'replies' })
+  await settle()
+  expect((await pane.find({ type: 'Text', text: /No replies yet/ }))?.text).toContain('No replies yet')
+  await pane.unmount()
 })

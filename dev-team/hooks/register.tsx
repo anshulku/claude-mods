@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { DevInfo, DevMap, DevRow, Snapshot, Todos } from '../types'
+import type { DevInfo, DevMap, DevRow, Reply, Snapshot, Todos } from '../types'
 import {
   TODO_FILE,
   colorOfDot,
@@ -10,7 +10,9 @@ import {
   isDevWorktree,
   nameInTitle,
   parseTodo,
+  clip,
   pickDot,
+  reportIn,
   roleOf,
   sessionTitleIn,
   stripDot,
@@ -34,6 +36,11 @@ const todos = atom({ plugin: 'dev-team', key: 'todos' } as const, emptyTodos, {
 })
 const emptyDevs: DevMap = {}
 const devs = atom({ plugin: 'dev-team', key: 'devs' } as const, emptyDevs, { shape: 'devs-2' })
+const emptyReplies: Reply[] = []
+const replies = atom({ plugin: 'dev-team', key: 'replies' } as const, emptyReplies, { shape: 'replies-1' })
+
+/** How many lines of a reply the chat shows before ctrl+o (the full transcript). */
+const REPLY_LINES = 14
 
 /** The app's tool that starts a session, whatever server prefix it carries. */
 const isStartSession = (tool: string) => /(^|__)start_session$/.test(tool)
@@ -160,7 +167,47 @@ export const register: Register = on => {
     return ran
   })
 
-  // The row where the Manager starts or messages a dev: its colored border and label.
+  // A session dev's report reaches the Manager as a note the chat hides.
+  // Show it: a colored row of the dev's words in the chat, and the Replies view.
+  on('prompt.submit', async ($, e, next) => {
+    const ran = await next(e)
+    const title = sessionTitleIn(e.text)
+    const report = reportIn(e.text)
+    if (!title || report === undefined) return ran
+
+    const dev = findDev(await read($, devs), title)
+    if (!dev) return ran
+    const reply: Reply = { label: dev.label, role: dev.role, color: dev.color, dot: dev.dot, text: report, at: Date.now() }
+    await update($, replies, list => [...(list ?? []), reply].slice(-40))
+    void $.session.append({
+      message: {
+        type: 'system',
+        content: [{ type: 'text', text: `${dev.dot} ${dev.label} replied:\n${report}` }],
+        name: 'dev-team.reply',
+        data: reply,
+      },
+    }).catch(() => {})
+
+    return ran
+  })
+
+  // That row: the dev's name and its words, in its color, no box.
+  on('ui.render', { plugin: 'dev-team', component: 'reply' }, async ($, e, next) => {
+    const reply = (e.props as { data?: Reply }).data
+    if (!reply) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        <Text color={reply.color} bold>
+          {reply.dot} {reply.label} replied
+        </Text>
+        <Text color={reply.color}>{clip(reply.text, REPLY_LINES)}</Text>
+      </Box>
+    )
+  })
+
+  // The row where the Manager starts or messages a dev: one line in its color
+  // above the app's own row (which keeps its link to the session), no box.
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const { tool } = e.props
     const isAgent = tool === 'Agent'
@@ -177,12 +224,12 @@ export const register: Register = on => {
     if (!dev) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const row = await next(e)
-    const verb = isMessage ? 'message to' : isSession ? 'new session' : 'started'
+    const verb = isMessage ? 'message to' : isSession ? 'new session for' : 'started'
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} backgroundColor="transparent" paddingX={1}>
+      <Box flexDirection="column">
         <Text color={dev.color} bold>
-          {dev.dot} {dev.role} · {dev.label} · {verb}
+          {verb} {dev.dot} {dev.label} ({dev.role})
         </Text>
         {row}
       </Box>
@@ -199,37 +246,39 @@ export const register: Register = on => {
     const result = await next(e)
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} backgroundColor="transparent" paddingX={1}>
+      <Box flexDirection="column">
         <Text color={dev.color} bold>
-          ↩ {dev.dot} {dev.role} · {dev.label} replied
+          {dev.dot} {dev.label} replied
         </Text>
         {result}
       </Box>
     )
   })
 
-  // A dev's report in the Manager's chat: a background subagent's hand-back or
-  // finished notice, or a session dev's message or turn note.
+  // A dev's report the chat does show: a subagent's hand-back or finished
+  // notice, or a session's message. Its words in the dev's color, no box.
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
-    const { from, task, text, origin } = e.props
+    const { from, task, text, origin, isExpanded } = e.props
     if (origin.kind === 'composer') return next(e)
 
     const known = await read($, devs)
-    const quoted = sessionTitleIn(text ?? '')
-    const dev = findDev(known, task?.toolUseId, task?.id, from?.name, quoted)
+    const dev = findDev(known, task?.toolUseId, task?.id, from?.name, sessionTitleIn(text ?? ''))
     if (!dev) return next(e)
     const { Box, Text } = $.ui.resolve(e)
-    const row = await next(e)
     const what = task
       ? `finished${task.status && task.status !== 'completed' ? ` (${task.status})` : ''}`
       : 'replied'
+    const words = reportIn(text ?? '') ?? text ?? ''
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} backgroundColor="transparent" paddingX={1}>
+      <Box flexDirection="column">
         <Text color={dev.color} bold>
-          ↩ {dev.dot} {dev.role} · {dev.label} {what}
+          {dev.dot} {dev.label} {what}
         </Text>
-        {row}
+        {words !== '' && (
+          <Text color={dev.color}>{isExpanded ? words : clip(words, REPLY_LINES)}</Text>
+        )}
+        {isExpanded && (await next(e))}
       </Box>
     )
   })
@@ -242,6 +291,7 @@ export const register: Register = on => {
     const current = VIEWS.find(v => v.id === chosen) ?? VIEWS[0]
     const snap = await read($, snapshot)
     const list = await read($, todos)
+    const said = await read($, replies)
     const toggle = async (line: number) => {
       const source = await $.fs.read(TODO_FILE)
       const changed = toggleLine(source, line)
@@ -258,7 +308,7 @@ export const register: Register = on => {
           options={VIEWS.map(v => ({ value: v.id, label: v.label }))}
           onSelect={value => void update($, view, () => value)}
         />
-        {current.draw({ toggle, ui, surface: e.surface, snap, todos: list }) as never}
+        {current.draw({ toggle, ui, surface: e.surface, snap, todos: list, replies: said }) as never}
       </Box>
     )
   })

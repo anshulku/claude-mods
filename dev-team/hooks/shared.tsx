@@ -148,6 +148,24 @@ export function resetText(resetsAt: string | undefined, now = Date.now()): strin
   return `${when} (in ${span})`
 }
 
+/**
+ * The report quoted in the app's note that a session the Manager started
+ * finished a turn: `It reported (...): "<report>" Read it with ...`. The
+ * app writes line breaks in it as ⏎.
+ */
+export function reportIn(text: string): string | undefined {
+  const quoted = text.match(/It reported[^:]*:\s*"([\s\S]*?)"\s*(?:Read it with|$)/)?.[1]
+  if (quoted === undefined) return undefined
+  return quoted.replace(/\s*⏎\s*/g, '\n').trim()
+}
+
+/** The first `lines` lines of a reply, with a note of how many more there are. */
+export function clip(text: string, lines: number): string {
+  const rows = text.split('\n')
+  if (rows.length <= lines) return text
+  return `${rows.slice(0, lines).join('\n')}\n… ${rows.length - lines} more lines`
+}
+
 export const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
 
 /** Reads TODO.md's headings and `- [ ]` / `- [x]` items. */

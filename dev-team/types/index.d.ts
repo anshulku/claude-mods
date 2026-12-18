@@ -40,6 +40,9 @@ export type Snapshot = {
   devs: DevRow[]
 }
 
+/** One report a dev sent the Manager, as the Replies view and the chat row show it. */
+export type Reply = { label: string; role: string; color: string; dot: string; text: string; at: number }
+
 /** One line of TODO.md the pane shows: a heading or a checkbox item. */
 export type TodoLine = { line: number; text: string; kind: 'heading' | 'item'; isDone: boolean }
 
@@ -52,6 +55,7 @@ declare module 'claude-code' {
       view: Shaped<string>
       todos: Shaped<Todos>
       devs: Shaped<DevMap>
+      replies: Shaped<Reply[]>
     }
   }
 }
