@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { DevRow, Snapshot, Todos } from '../types'
-import { TODO_FILE, colorOf, parseTodo, roleOf, toggleLine } from './shared'
+import type { DevInfo, DevMap, DevRow, Snapshot, Todos } from '../types'
+import { TODO_FILE, devFor, parseTodo, pickColor, roleOf, toggleLine } from './shared'
 import { VIEWS } from './views/views'
 
 const PANE = 'dev-team'
@@ -10,8 +10,10 @@ const PANE = 'dev-team'
 // Change a shape tag when that value's fields change: it declines what an
 // earlier version stored, which outlives a reload.
 const snapshot = atom({ plugin: 'dev-team', key: 'snapshot' } as const, null as Snapshot | null, {
-  shape: 'snapshot-1',
+  shape: 'snapshot-2',
 })
+const emptyDevs: DevMap = {}
+const devs = atom({ plugin: 'dev-team', key: 'devs' } as const, emptyDevs, { shape: 'devs-1' })
 const view = atom({ plugin: 'dev-team', key: 'view' } as const, 'usage', { shape: 'view-1' })
 const emptyTodos: Todos = { isFound: false, lines: [] }
 const todos = atom({ plugin: 'dev-team', key: 'todos' } as const, emptyTodos, {
@@ -28,17 +30,23 @@ export const register: Register = on => {
     const refreshUsage = async () => {
       const usage = await $.session.usage()
       const agents = await $.agent.list()
-      const devs: DevRow[] = agents
+      const known = await read($, devs)
+      const rows: DevRow[] = agents
         .filter(a => a.taskStatus !== 'killed')
         .slice(-12)
-        .map(a => ({
-          id: a.id,
-          label: a.name ?? a.description ?? a.type,
-          role: roleOf(`${a.name ?? ''} ${a.description ?? ''} ${a.type}`),
-          status: a.status,
-          tokens: a.tokenCount,
-          window: a.contextWindowSize,
-        }))
+        .map(a => {
+          const label = a.name ?? a.description ?? a.type
+          const dev = devFor(known, a.id, label)
+          return {
+            id: a.id,
+            label: dev.label,
+            role: dev.role,
+            color: dev.color,
+            status: a.status,
+            tokens: a.tokenCount,
+            window: a.contextWindowSize,
+          }
+        })
       const fresh: Snapshot = {
         context: {
           tokens: usage.context.tokens,
@@ -50,7 +58,7 @@ export const register: Register = on => {
           percent: r.percentUsed,
         })),
         usd: usage.cost?.usd,
-        devs,
+        devs: rows,
       }
       await update($, snapshot, () => fresh)
     }
@@ -81,27 +89,78 @@ export const register: Register = on => {
     return { text: 'Dev team pane opened.' }
   })
 
-  // Color-code each dev (Agent call) row in the chat with a label.
+  // When the Manager starts a dev, give it its own color and remember it.
+  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    const name = e.name ?? e.description ?? 'dev'
+    const role = roleOf(`${e.name ?? ''} ${e.description ?? ''} ${e.subagent_type ?? ''}`)
+    let dev: DevInfo = { label: name, role, color: '' }
+    await update($, devs, map => {
+      dev = { ...dev, color: pickColor(map ?? {}, role, name) }
+      return { ...map, [e.tool_use_id]: dev, [name]: dev }
+    })
+    const ran = await next(e)
+    const agentId = (ran.result as { agentId?: string } | undefined)?.agentId
+    if (agentId) await update($, devs, map => ({ ...map, [agentId]: dev }))
+
+    return ran
+  })
+
+  // The dev's call row: a colored border and label.
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (e.props.tool !== 'Agent') return next(e)
 
-    const input = (e.props.input ?? {}) as {
-      name?: string
-      description?: string
-      subagent_type?: string
-    }
-    const name = input.name ?? input.description ?? 'dev'
-    const role = roleOf(
-      `${input.name ?? ''} ${input.description ?? ''} ${input.subagent_type ?? ''}`,
-    )
-    const color = colorOf(role, name)
+    const input = (e.props.input ?? {}) as { name?: string; description?: string }
+    const dev = devFor(await read($, devs), e.props.tool_use_id, input.name ?? input.description ?? 'dev')
     const { Box, Text } = $.ui.resolve(e)
     const row = await next(e)
 
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={color} paddingX={1}>
-        <Text color={color} bold>
-          ● {role} · {name}
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+        <Text color={dev.color} bold>
+          ● {dev.role} · {dev.label}
+        </Text>
+        {row}
+      </Box>
+    )
+  })
+
+  // A foreground dev's answer, under its call row.
+  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    if (e.props.tool !== 'Agent') return next(e)
+
+    const known = await read($, devs)
+    const dev = known[e.props.tool_use_id]
+    if (!dev) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const result = await next(e)
+
+    return (
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+        <Text color={dev.color} bold>
+          ↩ {dev.role} · {dev.label} replied
+        </Text>
+        {result}
+      </Box>
+    )
+  })
+
+  // A background dev's report or "finished" notice in the Manager's chat.
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    const { from, task } = e.props
+    if (!from && !task) return next(e)
+
+    const known = await read($, devs)
+    const key = task?.toolUseId ?? task?.id
+    const dev = (key && known[key]) || (from && known[from.name]) || undefined
+    if (!dev) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const row = await next(e)
+    const what = task ? `finished${task.status && task.status !== 'completed' ? ` (${task.status})` : ''}` : 'replied'
+
+    return (
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+        <Text color={dev.color} bold>
+          ↩ {dev.role} · {dev.label} {what}
         </Text>
         {row}
       </Box>

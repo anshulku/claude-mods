@@ -4,7 +4,7 @@ A collection of mods for Claude Code. Each folder is one mod; install only the o
 
 | Mod | What it does |
 |---|---|
-| [dev-team](dev-team) | A **Dev team** pane on the right with a dropdown: **Usage** (leader context, plan usage, cost), **Devs** (each helper agent in its color, with status and a token bar) and **To-do** (the project's `TODO.md`, click to tick items off). Also gives every helper agent's row in the chat a colored border and a label like `● Builder · settings-screen`. |
+| [dev-team](dev-team) | A **Dev team** pane on the right with a dropdown: **Usage** (leader context, plan usage, cost), **Devs** (each helper agent in its color, with status and a token bar) and **To-do** (the project's `TODO.md`, click to tick items off). In the chat, every dev gets **its own color**: its call row shows `● Builder · settings-screen`, and when it reports back, its reply shows `↩ Builder · settings-screen replied` in the same color, so you can tell which dev answered at a glance. |
 
 ## Install
 
@@ -27,7 +27,8 @@ In the desktop app, where `/plugin` does not run: click **+** next to the prompt
 ## Using dev-team
 
 - The pane opens on its own; type `/dev-team` to reopen it.
-- Roles and colors come from the helper's name or description: *build/dev* → Builder (blue), *test/verify* → Tester (green), *review* → Reviewer (amber), *manager/lead* → Manager (purple); anything else gets its own steady color.
+- Roles come from the dev's name or description: *build/dev* → Builder, *test/verify* → Tester, *review* → Reviewer, *manager/lead* → Manager. The first dev of each role gets that role's color (Builder blue, Tester green, Reviewer amber, Manager purple); every other dev gets its own unused color, so no two devs in a session share one.
+- Name your devs (the Agent tool's `name`, e.g. `builder-login`) so their labels are clear.
 - The To-do view reads `TODO.md` in the project folder: headings (`# Settings`) and items (`- [ ] Add settings screen`). Ask your Leader to keep it up to date.
 
 ## Adding a mod

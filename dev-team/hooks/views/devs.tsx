@@ -1,4 +1,3 @@
-import { colorOf } from '../shared'
 import { Bar } from './bar'
 import type { View } from './index'
 
@@ -12,7 +11,7 @@ export const devs: View = {
     return (
       <Box flexDirection="column" gap={1}>
         {list.map(d => {
-          const color = colorOf(d.role, d.label)
+          const color = d.color
           const share = d.window ? (d.tokens / d.window) * 100 : 0
           return (
             <Box flexDirection="column">

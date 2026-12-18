@@ -1,4 +1,4 @@
-import type { Todos } from '../types'
+import type { DevInfo, DevMap, Todos } from '../types'
 
 export const TODO_FILE = 'TODO.md'
 
@@ -9,7 +9,10 @@ const ROLE_COLORS: Record<string, string> = {
   Reviewer: '#F59E0B',
   Manager: '#A855F7',
 }
-const EXTRA_COLORS = ['#EC4899', '#06B6D4', '#84CC16', '#F97316', '#6366F1']
+const EXTRA_COLORS = [
+  '#EC4899', '#06B6D4', '#84CC16', '#F97316', '#6366F1',
+  '#14B8A6', '#E11D48', '#8B5CF6', '#0EA5E9', '#CA8A04',
+]
 
 export function roleOf(text: string): string {
   const t = text.toLowerCase()
@@ -25,6 +28,26 @@ export function colorOf(role: string, name: string): string {
   let hash = 0
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
   return EXTRA_COLORS[hash % EXTRA_COLORS.length]
+}
+
+/**
+ * A new dev's color: its role's color while no other dev has it, else the
+ * first color no dev has yet, so every dev in the session has its own.
+ */
+export function pickColor(map: DevMap, role: string, name: string): string {
+  const used = new Set(Object.values(map).map(d => d.color))
+  const first = ROLE_COLORS[role]
+  if (first && !used.has(first)) return first
+  const free = [...Object.values(ROLE_COLORS), ...EXTRA_COLORS].find(c => !used.has(c))
+  return free ?? colorOf(role, name)
+}
+
+/** The dev a key names (tool_use_id, agentId or name), else one made up from the name. */
+export function devFor(map: DevMap, key: string | undefined, name: string): DevInfo {
+  const known = (key && map[key]) || map[name]
+  if (known) return known
+  const role = roleOf(name)
+  return { label: name, role, color: colorOf(role, name) }
 }
 
 export const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)))

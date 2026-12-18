@@ -1,9 +1,16 @@
 export type Bar = { label: string; percent: number }
 
+/** One dev the Manager started: how its rows and replies are labelled and colored. */
+export type DevInfo = { label: string; role: string; color: string }
+
+/** Each dev, under its Agent call's tool_use_id, its agentId and its name. */
+export type DevMap = Record<string, DevInfo>
+
 export type DevRow = {
   id: string
   label: string
   role: string
+  color: string
   status: string
   tokens: number
   window?: number
@@ -27,6 +34,7 @@ declare module 'claude-code' {
       snapshot: Shaped<Snapshot | null>
       view: Shaped<string>
       todos: Shaped<Todos>
+      devs: Shaped<DevMap>
     }
   }
 }
