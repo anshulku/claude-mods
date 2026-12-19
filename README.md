@@ -4,7 +4,7 @@ A collection of mods for Claude Code. Each folder is one mod; install only the o
 
 | Mod | What it does |
 |---|---|
-| [dev-team](dev-team) | For a Manager session that runs a team of devs. Every dev gets **its own color**, taken from the dot at the start of its session title (🔵 🟢 🟡 🟣 🟠 🔴 🟤 ⚪ ⚫). A dev's report, and every line where the Manager tells you about a dev (a line that starts with the dev's name), is drawn **in a box of that dev's color**. **Click a box** and the pane on the right shows which dev it was, with **Open beside** / **New window** to open its session. The **Dev team** pane has two tabs: **Usage** (leader context, plan usage with the day and time each limit resets, cost estimate) and **To-do** (the project's `TODO.md` in two sections, **Not done** and **Completed**; click an item to tick it off or back). Needs a recent Claude app (Claude Code 2.1.353 or later). |
+| [dev-team](dev-team) | For a Manager session that runs a team of devs. Every dev gets **its own color**, taken from the dot at the start of its session title (🔵 🟢 🟡 🟣 🟠 🔴 🟤 ⚪ ⚫). A dev's report, and every line where the Manager tells you about a dev (a line that starts with the dev's name), is drawn **in a box of that dev's color**. **Click a box** and the pane on the right shows which dev it was, with **Open beside** / **New window** to open its session. The **Dev team** pane has two tabs: **Usage** (leader context, plan usage with the day and time each limit resets, cost estimate) and **To-do** (the project's `TODO.md` with two sub-tabs, **Not done** and **Done**; click an item to tick it off or back). Needs a recent Claude app (Claude Code 2.1.353 or later). |
 
 ## Install
 

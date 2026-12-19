@@ -138,7 +138,7 @@ test('the pane opens on the Usage tab, with when each limit resets', async ($, o
   }
 })
 
-test('the To-do tab splits TODO.md into Not done and Completed; ticking an item moves it and writes the file', async ($, on) => {
+test('the To-do tab has two sub-tabs, Not done and Done; ticking an item moves it and writes the file', async ($, on) => {
   const file = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await settle()
@@ -146,17 +146,27 @@ test('the To-do tab splits TODO.md into Not done and Completed; ticking an item 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'tab-todo' })
   expect((await ui.find({ key: 'tab-todo' }))?.props.variant).toBe('primary')
-  expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('1 of 2 done · TODO.md')
-  const order = async () =>
+  const shown = async () =>
     (await ui.findAll({ type: 'Text' }))
       .map((t: any) => t.text)
-      .filter((t: string) => /^(Not done|Completed) \(|^Add settings|^Make the app|^Settings$|^Nothing/.test(t))
-  expect(await order()).toEqual(['Not done (1)', 'Settings', 'Add settings screen', 'Completed (1)', 'Settings', 'Make the app icon'])
+      .filter((t: string) => /^(Not done|Done) \(|^Add settings|^Make the app|^Settings$|^Nothing/.test(t))
+  const chosen = async (id: string) => ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.children?.[0]?.props.bold
+
+  // Not done is the sub-tab it opens on.
+  expect(await shown()).toEqual(['Not done (1)', 'Done (1)', 'Settings', 'Add settings screen'])
+  expect(await chosen('open')).toBe(true)
+
+  await ui.press({ key: 'sub-done' })
+  expect(await shown()).toEqual(['Not done (1)', 'Done (1)', 'Settings', 'Make the app icon'])
+  expect(await chosen('done')).toBe(true)
+
+  // Ticking the open item writes TODO.md and moves it to Done.
+  await ui.press({ key: 'sub-open' })
   await ui.press({ key: 'todo-1' })
   await settle()
   expect(JSON.stringify(file.written)).toContain('- [x] Add settings screen')
+  expect(await shown()).toEqual(['Not done (0)', 'Done (2)', 'Nothing left to do.'])
   expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('2 of 2 done · TODO.md')
-  expect(await order()).toEqual(['Not done (0)', 'Nothing left to do.', 'Completed (2)', 'Settings', 'Add settings screen', 'Make the app icon'])
   await ui.unmount()
 })
 

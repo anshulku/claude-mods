@@ -16,28 +16,25 @@ function withHeadings(lines: TodoLine[]) {
 
 type Entry = ReturnType<typeof withHeadings>[number]
 
-/** One section: its title and count, then its items under their headings. */
-function section(ui: UI, id: string, title: string, entries: Entry[], toggle: (line: number) => Promise<void>) {
+/** The items of one sub-tab, under the TODO.md headings they sit under. */
+function items(ui: UI, entries: Entry[], toggle: (line: number) => Promise<void>, empty: string) {
   const { Box, Button, Text } = ui
+  if (entries.length === 0) return <Text dimColor>{empty}</Text>
   let shown: string | undefined
   return (
     <Box flexDirection="column" gap={0.5}>
-      <Text bold>
-        {title} ({entries.length})
-      </Text>
-      {entries.length === 0 && <Text dimColor>{id === 'open' ? 'Nothing left to do.' : 'Nothing ticked off yet.'}</Text>}
       {entries.flatMap(({ item, heading }) => {
         const rows = []
         if (heading && heading !== shown) {
           shown = heading
           rows.push(
-            <Text key={`${id}-h-${item.line}`} dimColor>
+            <Text key={`h-${item.line}`} bold>
               {heading}
             </Text>,
           )
         }
         rows.push(
-          <Box key={`${id}-row-${item.line}`} flexDirection="row" gap={1}>
+          <Box key={`row-${item.line}`} flexDirection="row" gap={1}>
             <Button key={`todo-${item.line}`} label={item.isDone ? '☑' : '☐'} onPress={() => toggle(item.line)} />
             <Text dimColor={item.isDone} strikethrough={item.isDone}>
               {item.text}
@@ -53,8 +50,8 @@ function section(ui: UI, id: string, title: string, entries: Entry[], toggle: (l
 export const todo: View = {
   id: 'todo',
   label: 'To-do',
-  draw: ({ toggle, ui, todos: list }) => {
-    const { Box, Text } = ui
+  draw: ({ toggle, ui, todos: list, todoTab, setTodoTab }) => {
+    const { Box, Button, Text } = ui
     if (!list.isFound)
       return (
         <Text dimColor>
@@ -64,13 +61,38 @@ export const todo: View = {
     const entries = withHeadings(list.lines)
     const open = entries.filter(e => !e.item.isDone)
     const done = entries.filter(e => e.item.isDone)
+    const subTabs = [
+      { id: 'open' as const, label: `Not done (${open.length})` },
+      { id: 'done' as const, label: `Done (${done.length})` },
+    ]
+
+    // Sub-tabs: smaller, chromeless and indented under the To-do tab, the
+    // chosen one bold and underlined.
     return (
       <Box flexDirection="column" gap={1}>
+        <Box flexDirection="row" gap={2} paddingLeft={1}>
+          {subTabs.map(t => (
+            <Button key={`sub-${t.id}`} plain label={t.label} onPress={() => setTodoTab(t.id)}>
+              <Box>
+                {t.id === todoTab ? (
+                  <Text size="footnote" bold underline>
+                    {t.label}
+                  </Text>
+                ) : (
+                  <Text size="footnote" dimColor>
+                    {t.label}
+                  </Text>
+                )}
+              </Box>
+            </Button>
+          ))}
+        </Box>
+        {todoTab === 'open'
+          ? items(ui, open, toggle, 'Nothing left to do.')
+          : items(ui, done, toggle, 'Nothing ticked off yet.')}
         <Text dimColor>
           {done.length} of {entries.length} done · {TODO_FILE}
         </Text>
-        {section(ui, 'open', 'Not done', open, toggle)}
-        {section(ui, 'done', 'Completed', done, toggle)}
       </Box>
     )
   },

@@ -42,6 +42,8 @@ declare module 'claude-code' {
     'dev-team': {
       snapshot: Shaped<Snapshot | null>
       view: Shaped<string>
+      /** The To-do tab's sub-tab. */
+      todoTab: Shaped<'open' | 'done'>
       todos: Shaped<Todos>
       devs: Shaped<DevMap>
       replies: Shaped<Reply[]>

@@ -34,6 +34,7 @@ const snapshot = atom({ plugin: 'dev-team', key: 'snapshot' } as const, null as 
   shape: 'snapshot-4',
 })
 const view = atom({ plugin: 'dev-team', key: 'view' } as const, 'usage', { shape: 'view-1' })
+const todoTab = atom({ plugin: 'dev-team', key: 'todoTab' } as const, 'open' as 'open' | 'done', { shape: 'todo-tab-1' })
 const emptyTodos: Todos = { isFound: false, lines: [] }
 const todos = atom({ plugin: 'dev-team', key: 'todos' } as const, emptyTodos, {
   shape: 'todos-1',
@@ -351,6 +352,7 @@ export const register: Register = on => {
     const current = VIEWS.find(v => v.id === chosen) ?? VIEWS[0]!
     const snap = await read($, snapshot)
     const list = await read($, todos)
+    const sub = await read($, todoTab)
     const dev = await read($, picked)
     const said = await read($, replies)
     const last = dev ? [...said].reverse().find(r => r.label === dev.label) : undefined
@@ -419,7 +421,15 @@ export const register: Register = on => {
             </Button>
           ))}
         </Box>
-        {current.draw({ toggle, ui, surface: e.surface, snap, todos: list }) as never}
+        {current.draw({
+          toggle,
+          ui,
+          surface: e.surface,
+          snap,
+          todos: list,
+          todoTab: sub,
+          setTodoTab: tab => update($, todoTab, () => tab),
+        }) as never}
       </Box>
     )
   })
