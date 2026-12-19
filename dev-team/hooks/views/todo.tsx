@@ -1,4 +1,4 @@
-import type { TodoLine } from '../../types'
+import type { TodoLine, Todos } from '../../types'
 import { TODO_FILE } from '../shared'
 import type { UI, View } from './index'
 
@@ -47,11 +47,44 @@ function items(ui: UI, entries: Entry[], toggle: (line: number) => Promise<void>
   )
 }
 
+/**
+ * The To-do tab's sub-tabs, Not done and Done: a strip in the chosen tab's
+ * dark color, drawn right under it, so it reads as part of To-do.
+ */
+export function subTabs(ui: UI, list: Todos, chosen: 'open' | 'done', choose: (tab: 'open' | 'done') => Promise<unknown>) {
+  const { Box, Button, Text } = ui
+  const entries = withHeadings(list.lines)
+  const done = entries.filter(e => e.item.isDone).length
+  const tabs = [
+    { id: 'open' as const, label: `Not done (${entries.length - done})` },
+    { id: 'done' as const, label: `Done (${done})` },
+  ]
+  return (
+    <Box flexDirection="row" gap={2} backgroundColor="text" paddingX={1} paddingY={0.5}>
+      {tabs.map(t => (
+        <Button key={`sub-${t.id}`} plain label={t.label} onPress={() => choose(t.id)}>
+          <Box>
+            {t.id === chosen ? (
+              <Text size="footnote" color="inverseText" bold underline>
+                {t.label}
+              </Text>
+            ) : (
+              <Text size="footnote" color="inverseText" dimColor>
+                {t.label}
+              </Text>
+            )}
+          </Box>
+        </Button>
+      ))}
+    </Box>
+  )
+}
+
 export const todo: View = {
   id: 'todo',
   label: 'To-do',
-  draw: ({ toggle, ui, todos: list, todoTab, setTodoTab }) => {
-    const { Box, Button, Text } = ui
+  draw: ({ toggle, ui, todos: list, todoTab }) => {
+    const { Box, Text } = ui
     if (!list.isFound)
       return (
         <Text dimColor>
@@ -61,32 +94,8 @@ export const todo: View = {
     const entries = withHeadings(list.lines)
     const open = entries.filter(e => !e.item.isDone)
     const done = entries.filter(e => e.item.isDone)
-    const subTabs = [
-      { id: 'open' as const, label: `Not done (${open.length})` },
-      { id: 'done' as const, label: `Done (${done.length})` },
-    ]
-
-    // Sub-tabs: smaller, chromeless and indented under the To-do tab, the
-    // chosen one bold and underlined.
     return (
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="row" gap={2} paddingLeft={1}>
-          {subTabs.map(t => (
-            <Button key={`sub-${t.id}`} plain label={t.label} onPress={() => setTodoTab(t.id)}>
-              <Box>
-                {t.id === todoTab ? (
-                  <Text size="footnote" bold underline>
-                    {t.label}
-                  </Text>
-                ) : (
-                  <Text size="footnote" dimColor>
-                    {t.label}
-                  </Text>
-                )}
-              </Box>
-            </Button>
-          ))}
-        </Box>
         {todoTab === 'open'
           ? items(ui, open, toggle, 'Nothing left to do.')
           : items(ui, done, toggle, 'Nothing ticked off yet.')}

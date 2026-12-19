@@ -23,6 +23,7 @@ import {
   withDev,
 } from './shared'
 import type { UI } from './views/index'
+import { subTabs } from './views/todo'
 import { VIEWS } from './views/views'
 
 const PANE = 'dev-team'
@@ -55,7 +56,7 @@ const isSendMessage = (tool: string) => tool === 'SendMessage'
 type SessionInput = { name?: string; title?: string; prompt?: string; proposal_id?: string }
 
 /**
- * A dev's words in a box of its color. A click picks the dev: the pane on
+ * A dev's words in a box of its color; the words in the usual text color. A click picks the dev: the pane on
  * the right then shows who it is, with a button that opens its session.
  */
 function devCard(ui: UI, dev: DevInfo, key: string, words: string, onPick: () => Promise<unknown>, title?: string) {
@@ -63,12 +64,8 @@ function devCard(ui: UI, dev: DevInfo, key: string, words: string, onPick: () =>
   return (
     <Button key={key} plain label={`${dev.label}: ${clip(words, 1)}`} onPress={onPick}>
       <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
-        {title !== undefined && (
-          <Text color={dev.color} bold>
-            {title}
-          </Text>
-        )}
-        <Text color={dev.color}>{words}</Text>
+        {title !== undefined && <Text bold>{title}</Text>}
+        <Text>{words}</Text>
       </Box>
     </Button>
   )
@@ -302,9 +299,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
         <Button key={`answer-${e.props.tool_use_id}`} plain label={`${dev.label} replied`} onPress={pickerFor($, dev)}>
-          <Text color={dev.color} bold>
-            {dev.label} replied
-          </Text>
+          <Text bold>{dev.label} replied</Text>
         </Button>
         {result}
       </Box>
@@ -344,7 +339,9 @@ export const register: Register = on => {
     )
   })
 
-  // The pane: the dev last clicked, if any, then two tabs: Usage and To-do.
+  // The pane: the dev last clicked, if any, then two tabs, Usage and To-do.
+  // The chosen tab is dark; To-do's sub-tabs sit in a strip of the same dark
+  // right under it, so they read as part of it.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
@@ -410,16 +407,25 @@ export const register: Register = on => {
             </Box>
           </Box>
         )}
-        <Box flexDirection="row" gap={1}>
-          {VIEWS.map(v => (
-            <Button
-              key={`tab-${v.id}`}
-              variant={v.id === current.id ? 'primary' : 'secondary'}
-              onPress={() => update($, view, () => v.id)}
-            >
-              {v.label}
-            </Button>
-          ))}
+        <Box flexDirection="column">
+          <Box flexDirection="row">
+            {VIEWS.map(v => (
+              <Button key={`tab-${v.id}`} plain label={v.label} onPress={() => update($, view, () => v.id)}>
+                {v.id === current.id ? (
+                  <Box backgroundColor="text" paddingX={1} paddingY={0.5}>
+                    <Text color="inverseText" bold>
+                      {v.label}
+                    </Text>
+                  </Box>
+                ) : (
+                  <Box paddingX={1} paddingY={0.5}>
+                    <Text dimColor>{v.label}</Text>
+                  </Box>
+                )}
+              </Button>
+            ))}
+          </Box>
+          {current.id === 'todo' && list.isFound && subTabs(ui, list, sub, tab => update($, todoTab, () => tab))}
         </Box>
         {current.draw({
           toggle,
@@ -428,7 +434,6 @@ export const register: Register = on => {
           snap,
           todos: list,
           todoTab: sub,
-          setTodoTab: tab => update($, todoTab, () => tab),
         }) as never}
       </Box>
     )

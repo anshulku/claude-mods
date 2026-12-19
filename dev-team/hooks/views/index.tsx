@@ -14,7 +14,6 @@ export type ViewProps = {
   todos: Todos
   /** The To-do tab's sub-tab: its open items or its done ones. */
   todoTab: 'open' | 'done'
-  setTodoTab: (tab: 'open' | 'done') => Promise<unknown>
 }
 
 /** A tab of the pane. To add one: write a file, list it in views.tsx. */

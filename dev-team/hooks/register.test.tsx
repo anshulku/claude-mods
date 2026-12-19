@@ -95,6 +95,12 @@ function tools(on: any) {
   return { opened }
 }
 
+/** Whether a tab is drawn as the chosen one: on the dark fill. */
+async function isDark(ui: any, key: string) {
+  const tab: any = await ui.find({ key })
+  return tab?.children?.[0]?.props.backgroundColor === 'text'
+}
+
 /** The box of a dev's color in a drawing, if there is one. */
 async function boxOf(ui: any, color: string) {
   return (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.borderColor === color)
@@ -127,8 +133,9 @@ test('the pane opens on the Usage tab, with when each limit resets', async ($, o
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ key: 'tab-usage' }))?.props.variant).toBe('primary')
-    expect((await ui.find({ key: 'tab-todo' }))?.props.variant).toBe('secondary')
+    expect(await isDark(ui, 'tab-usage')).toBe(true)
+    expect(await isDark(ui, 'tab-todo')).toBe(false)
+    expect(await ui.find({ key: 'sub-open' })).toBe(undefined)
     expect(await ui.find({ type: 'Select' })).toBe(undefined)
     expect((await ui.find({ type: 'Text', text: /Leader context/ }))?.text).toBe('Leader context: 42%')
     expect((await ui.find({ type: 'Text', text: /five hour/ }))?.text).toBe('Usage (five hour): 30%')
@@ -145,7 +152,12 @@ test('the To-do tab has two sub-tabs, Not done and Done; ticking an item moves i
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'tab-todo' })
-  expect((await ui.find({ key: 'tab-todo' }))?.props.variant).toBe('primary')
+  expect(await isDark(ui, 'tab-todo')).toBe(true)
+  expect(await isDark(ui, 'tab-usage')).toBe(false)
+  // The sub-tabs sit on a strip of the same dark, right under the tab.
+  const darks = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === 'text')
+  expect(darks.length).toBe(2)
+  expect((await ui.find({ type: 'Text', text: /^Not done/ }))?.props.color).toBe('inverseText')
   const shown = async () =>
     (await ui.findAll({ type: 'Text' }))
       .map((t: any) => t.text)
@@ -221,13 +233,13 @@ test('each dev gets its own color, two builders included', async ($, on) => {
   await b.unmount()
 })
 
-test("a background dev's report and finished notice are boxed in its color", async ($, on) => {
+test("a background dev's report and finished notice are boxed in its color, words in the usual color", async ($, on) => {
   tools(on)
   await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'tester', description: 'Run the tests', prompt: 'x' } as any)
 
   const report = await message($, { from: { name: 'tester' } })
   expect((await label(report, /replied/)).text).toBe('tester replied')
-  expect((await label(report, /All 12 tests pass/)).color).toBe('#22C55E')
+  expect((await label(report, /All 12 tests pass/)).color).toBe(undefined)
   expect((await boxOf(report, '#22C55E'))?.props.borderStyle).toBe('round')
   await report.unmount()
 
@@ -240,7 +252,7 @@ test("a background dev's report and finished notice are boxed in its color", asy
   await mine.unmount()
 })
 
-test("a foreground dev's answer is boxed in its color", async ($, on) => {
+test("a foreground dev's answer is boxed in its color, words in the usual color", async ($, on) => {
   tools(on)
   await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'reviewer', description: 'Review the diff', prompt: 'x' } as any)
 
@@ -253,7 +265,7 @@ test("a foreground dev's answer is boxed in its color", async ($, on) => {
   } as any)
   const r = await label(ui, /replied/)
   expect(r.text).toBe('reviewer replied')
-  expect(r.color).toBe('#EAB308')
+  expect(r.color).toBe(undefined)
   expect(await boxOf(ui, '#EAB308')).not.toBe(undefined)
   await ui.unmount()
 })
@@ -279,7 +291,7 @@ test('a session dev takes the color of the dot in its title; a click on its repl
     text: `The session "${title}" you started (${SESSION_ID}) finished a turn. It reported: "57 of 57 passed"`,
   })
   expect((await label(note, /replied/)).text).toBe('Krishna replied')
-  expect((await label(note, /57 of 57/)).color).toBe('#F97316')
+  expect((await label(note, /57 of 57/)).color).toBe(undefined)
   expect(await boxOf(note, '#F97316')).not.toBe(undefined)
 
   // The Manager messaging it by its session id.
@@ -317,7 +329,8 @@ test('a session dev with no dot in its title gets its role color, from the first
   const note = await message($, { text: 'The session "Radha: fix TASK-1 review findings" you started finished a turn.' })
   const r = await label(note, /replied/)
   expect(r.text).toBe('Radha replied')
-  expect(r.color).toBe('#3B82F6')
+  expect(r.color).toBe(undefined)
+  expect(await boxOf(note, '#3B82F6')).not.toBe(undefined)
   await note.unmount()
 })
 
@@ -359,7 +372,7 @@ async function placeAndDraw($: any, placed: string[], title: string) {
   } as any)
 }
 
-test("a session dev's hidden report is placed in the chat, boxed in its color", async ($, on) => {
+test("a session dev's hidden report is placed in the chat, boxed in its color, words in the usual color", async ($, on) => {
   tools(on)
   engine(on)
   const placed = placing(on)
@@ -404,9 +417,9 @@ test("the Manager's lines about a dev are boxed in that dev's color; the rest st
   )
   const k = await label(ui, /57 of 57/)
   expect(k.text).toBe('- Krishna: 57 of 57 passed.\n  The flaky one is fixed.')
-  expect(k.color).toBe('#F97316')
+  expect(k.color).toBe(undefined)
   expect(await boxOf(ui, '#F97316')).not.toBe(undefined)
-  expect((await label(ui, /two fixes/)).color).toBe('#A855F7')
+  expect(await boxOf(ui, '#A855F7')).not.toBe(undefined)
   const md = (await ui.findAll({ type: 'Markdown' })).map((m: any) => m.props.text)
   expect(md).toEqual(["Here's where the team is:", "I'll merge once both are done."])
   await ui.unmount()
