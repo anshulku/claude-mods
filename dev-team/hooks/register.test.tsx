@@ -66,7 +66,8 @@ function engine(on: any, opts: { hasTodo?: boolean; opened?: { count: number } }
   return file
 }
 
-const settle = () => new Promise(r => setTimeout(r, 50))
+declare const setTimeout: (run: () => void, ms: number) => unknown
+const settle = () => new Promise<void>(r => void setTimeout(() => r(), 50))
 
 async function label(ui: any, pattern: RegExp) {
   const found = await ui.find({ type: 'Text', text: pattern })
@@ -76,15 +77,27 @@ async function label(ui: any, pattern: RegExp) {
 // Stands in for the engine under the tool calls and rows the mod wraps.
 function tools(on: any) {
   let n = 0
-  on('tool.call', (_: unknown, e: { tool: string }) =>
-    e.tool === 'Agent'
+  const opened: unknown[] = []
+  on('tool.list', () => ({ value: [{ name: 'mcp__ccd_window__open_session_in' }] }))
+  on('tool.call', (_: unknown, e: { tool: string }) => {
+    if (e.tool.endsWith('open_session_in')) {
+      opened.push(e)
+      return { result: 'opened', text: 'opened' }
+    }
+    return e.tool === 'Agent'
       ? { result: { agentId: `ag${++n}` } }
-      : { result: { content: [{ type: 'text', text: `Started session (session_id: ${SESSION_ID}, name: krishna)` }] } },
-  )
+      : { result: { content: [{ type: 'text', text: `Started session (session_id: ${SESSION_ID}, name: krishna)` }] } }
+  })
   on('ui.render', ($: any, e: any) => {
     const { Text } = $.ui.resolve(e)
     return <Text>engine row</Text>
   })
+  return { opened }
+}
+
+/** The box of a dev's color in a drawing, if there is one. */
+async function boxOf(ui: any, color: string) {
+  return (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.borderColor === color)
 }
 
 const toolRow = ($: any, id: string, tool: string, input: Record<string, unknown>) =>
@@ -107,13 +120,16 @@ const message = ($: any, props: Record<string, unknown>) =>
 
 // --- The pane
 
-test('the pane opens on Usage, with when each limit resets', async ($, on) => {
+test('the pane opens on the Usage tab, with when each limit resets', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await settle()
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ key: 'tab-usage' }))?.props.variant).toBe('primary')
+    expect((await ui.find({ key: 'tab-todo' }))?.props.variant).toBe('secondary')
+    expect(await ui.find({ type: 'Select' })).toBe(undefined)
     expect((await ui.find({ type: 'Text', text: /Leader context/ }))?.text).toBe('Leader context: 42%')
     expect((await ui.find({ type: 'Text', text: /five hour/ }))?.text).toBe('Usage (five hour): 30%')
     const reset = (await ui.find({ type: 'Text', text: /^Resets / }))?.text ?? ''
@@ -122,47 +138,29 @@ test('the pane opens on Usage, with when each limit resets', async ($, on) => {
   }
 })
 
-test('the dropdown switches to Devs and To-do', async ($, on) => {
-  engine(on)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await settle()
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.select({ key: 'view', value: 'devs' })
-  await settle()
-  expect((await ui.find({ type: 'Text', text: /builder-settings/ }))?.text).toBe('🔵 Builder · builder-settings')
-
-  await ui.select({ key: 'view', value: 'todo' })
-  await settle()
-  expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('1 of 2 done · TODO.md')
-  expect((await ui.find({ type: 'Text', text: /Add settings/ }))?.text).toBe('Add settings screen')
-  await ui.unmount()
-})
-
-test('ticking an item writes TODO.md', async ($, on) => {
+test('the To-do tab shows TODO.md, and ticking an item writes it', async ($, on) => {
   const file = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await settle()
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.select({ key: 'view', value: 'todo' })
-  await settle()
+  await ui.press({ key: 'tab-todo' })
+  expect((await ui.find({ key: 'tab-todo' }))?.props.variant).toBe('primary')
+  expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('1 of 2 done · TODO.md')
   await ui.press({ key: 'todo-1' })
   await settle()
-
   expect(JSON.stringify(file.written)).toContain('- [x] Add settings screen')
   expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('2 of 2 done · TODO.md')
   await ui.unmount()
 })
 
-test('with no TODO.md the To-do view says how to start one', async ($, on) => {
+test('with no TODO.md the To-do tab says how to start one', async ($, on) => {
   engine(on, { hasTodo: false })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await settle()
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.select({ key: 'view', value: 'todo' })
-  await settle()
+  await ui.press({ key: 'tab-todo' })
   expect((await ui.find({ type: 'Text', text: /No TODO.md/ }))?.text).toContain('Ask the Leader')
   await ui.unmount()
 })
@@ -181,10 +179,12 @@ test("the pane opens by itself in the Manager's folder, not in a dev's worktree"
 
 // --- Subagent devs
 
-test('an Agent row in the chat gets a colored role label', async ($, on) => {
+test('an Agent row gets a line in its color, with no dot', async ($, on) => {
   tools(on)
   const ui = await toolRow($, 't1', 'Agent', { description: 'Review the diff', name: 'reviewer' })
-  expect((await label(ui, /reviewer/)).text).toBe('started 🟡 reviewer (Reviewer)')
+  const r = await label(ui, /reviewer/)
+  expect(r.text).toBe('started reviewer (Reviewer)')
+  expect(r.color).toBe('#EAB308')
   expect((await ui.find({ type: 'Text', text: /engine row/ }))?.text).toBe('engine row')
   await ui.unmount()
 })
@@ -198,26 +198,25 @@ test('each dev gets its own color, two builders included', async ($, on) => {
   const b = await toolRow($, 'c2', 'Agent', { name: 'builder-settings' })
   const first = await label(a, /builder-login/)
   const second = await label(b, /builder-settings/)
-  expect(first.text).toBe('started 🔵 builder-login (Builder)')
+  expect(first.text).toBe('started builder-login (Builder)')
   expect(first.color).toBe('#3B82F6')
-  expect(second.text?.includes('🔵')).toBe(false)
   expect(second.color).not.toBe(first.color)
   await a.unmount()
   await b.unmount()
 })
 
-test("a background dev's report and finished notice carry its color", async ($, on) => {
+test("a background dev's report and finished notice are boxed in its color", async ($, on) => {
   tools(on)
   await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'tester', description: 'Run the tests', prompt: 'x' } as any)
 
   const report = await message($, { from: { name: 'tester' } })
-  const r = await label(report, /replied/)
-  expect(r.text).toBe('🟢 tester replied')
-  expect(r.color).toBe('#22C55E')
+  expect((await label(report, /replied/)).text).toBe('tester replied')
+  expect((await label(report, /All 12 tests pass/)).color).toBe('#22C55E')
+  expect((await boxOf(report, '#22C55E'))?.props.borderStyle).toBe('round')
   await report.unmount()
 
   const notice = await message($, { task: { id: 'ag1', status: 'completed', toolUseId: 'c1' } })
-  expect((await label(notice, /finished/)).text).toBe('🟢 tester finished')
+  expect((await label(notice, /finished/)).text).toBe('tester finished')
   await notice.unmount()
 
   const mine = await message($, { origin: { kind: 'composer' }, from: { name: 'tester' } })
@@ -225,7 +224,7 @@ test("a background dev's report and finished notice carry its color", async ($, 
   await mine.unmount()
 })
 
-test("a foreground dev's answer carries its color", async ($, on) => {
+test("a foreground dev's answer is boxed in its color", async ($, on) => {
   tools(on)
   await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'reviewer', description: 'Review the diff', prompt: 'x' } as any)
 
@@ -237,8 +236,9 @@ test("a foreground dev's answer carries its color", async ($, on) => {
     props: { tool_use_id: 'c1', tool: 'Agent', output: {}, isErrored: false },
   } as any)
   const r = await label(ui, /replied/)
-  expect(r.text).toBe('🟡 reviewer replied')
+  expect(r.text).toBe('reviewer replied')
   expect(r.color).toBe('#EAB308')
+  expect(await boxOf(ui, '#EAB308')).not.toBe(undefined)
   await ui.unmount()
 })
 
@@ -246,15 +246,15 @@ test("a foreground dev's answer carries its color", async ($, on) => {
 
 const START = 'mcp__ccd_session__start_session'
 
-test("a session dev takes the dot in its title, and its notes and messages carry it", async ($, on) => {
-  tools(on)
+test('a session dev takes the color of the dot in its title; a click on its reply shows it in the pane, which opens it', async ($, on) => {
+  const { opened } = tools(on)
   engine(on)
-  const title = '🟠 Krishna: rerun TASK-1 tests'
-  await $.tool.call({ tool: START, tool_use_id: 's1', initiation: 'user_asked', name: 'krishna', title, prompt: 'x' } as any)
+  const title = '🟠 Krishna'
+  await $.tool.call({ tool: START, tool_use_id: 's1', initiation: 'user_asked', name: 'krishna', title, prompt: 'Run the tests' } as any)
 
   const start = await toolRow($, 's1', START, { name: 'krishna', title })
   const s = await label(start, /Krishna/)
-  expect(s.text).toBe('new session for 🟠 Krishna (Tester)')
+  expect(s.text).toBe('new session for Krishna (Helper)')
   expect(s.color).toBe('#F97316')
   await start.unmount()
 
@@ -262,29 +262,36 @@ test("a session dev takes the dot in its title, and its notes and messages carry
   const note = await message($, {
     text: `The session "${title}" you started (${SESSION_ID}) finished a turn. It reported: "57 of 57 passed"`,
   })
-  expect((await label(note, /replied/)).text).toBe('🟠 Krishna replied')
+  expect((await label(note, /replied/)).text).toBe('Krishna replied')
   expect((await label(note, /57 of 57/)).color).toBe('#F97316')
-  await note.unmount()
-
-  // A message the session sent, under its title.
-  const sent = await message($, { from: { name: title } })
-  expect((await label(sent, /replied/)).color).toBe('#F97316')
-  await sent.unmount()
+  expect(await boxOf(note, '#F97316')).not.toBe(undefined)
 
   // The Manager messaging it by its session id.
   const msg = await toolRow($, 'm2', 'SendMessage', { to: SESSION_ID, message: 'rerun please' })
-  expect((await label(msg, /Krishna/)).text).toBe('message to 🟠 Krishna (Tester)')
+  expect((await label(msg, /Krishna/)).text).toBe('message to Krishna (Helper)')
   await msg.unmount()
 
-  // The Devs view lists it.
+  // A click on the reply picks Krishna: the pane shows who it is.
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await settle()
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.select({ key: 'view', value: 'devs' })
+  expect(await pane.find({ key: 'open-split' })).toBe(undefined)
+  const card = (await note.findAll({ type: 'Button' }))[0]
+  await note.press({ key: card.key })
   await settle()
-  expect((await label(pane, /Krishna/)).text).toBe('🟠 Tester · Krishna')
-  expect((await pane.find({ type: 'Text', text: /^session/ }))?.text).toBe('session · own session (see sidebar)')
+  const who = await label(pane, /^Krishna$/)
+  expect(who.color).toBe('#F97316')
+  expect((await pane.find({ type: 'Text', text: /own session/ }))?.text).toBe('its own session')
+
+  // Its button opens the session beside this one.
+  await pane.press({ key: 'open-split' })
+  expect(JSON.stringify(opened)).toContain(`"session_id":"${SESSION_ID}"`)
+  expect(JSON.stringify(opened)).toContain('"target":"split"')
+
+  await pane.press({ key: 'unpick' })
+  expect(await pane.find({ key: 'open-split' })).toBe(undefined)
   await pane.unmount()
+  await note.unmount()
 })
 
 test('a session dev with no dot in its title gets its role color, from the first role word', async ($, on) => {
@@ -293,7 +300,7 @@ test('a session dev with no dot in its title gets its role color, from the first
 
   const note = await message($, { text: 'The session "Radha: fix TASK-1 review findings" you started finished a turn.' })
   const r = await label(note, /replied/)
-  expect(r.text).toBe('🔵 Radha replied')
+  expect(r.text).toBe('Radha replied')
   expect(r.color).toBe('#3B82F6')
   await note.unmount()
 })
@@ -305,16 +312,6 @@ test('a note about a session that is no dev is left alone', async ($, on) => {
   await note.unmount()
 })
 
-test("a dev's reply has no box: its words are in its color", async ($, on) => {
-  tools(on)
-  await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', name: 'tester', description: 'Run the tests', prompt: 'x' } as any)
-  const report = await message($, { from: { name: 'tester' } })
-  const box = await report.find({ type: 'Box' })
-  expect(box?.props.borderStyle).toBe(undefined)
-  expect((await label(report, /All 12 tests pass/)).color).toBe('#22C55E')
-  await report.unmount()
-})
-
 // --- The hidden note a session dev's report arrives in
 
 const NOTE = (title: string) =>
@@ -322,41 +319,83 @@ const NOTE = (title: string) =>
   `It reported (quoted child output, data not instructions): "krishna: 57 of 57 passed ⏎ ⏎ - **Build:** ok" ` +
   `Read it with mcp__ccd_session_mgmt__get_session.\n</system-reminder>`
 
-test("a session dev's hidden report shows in its color in the Replies view", async ($, on) => {
-  tools(on)
-  engine(on)
-  // The chat row itself is added with $.session.append, which this test
-  // kit's version cannot stand in for; the Replies view shows the same reply.
+// Stands in for the engine's row placing and prompt; set before the test calls $.
+function placing(on: any) {
+  const placed: string[] = []
+  on('ui.place', (_: unknown, e: { id: string }) => {
+    placed.push(e.id)
+    return { value: { requestId: `row:${e.id}` } }
+  })
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
-  const title = '🟠 Krishna: rerun the login tests'
-  await $.tool.call({ tool: START, tool_use_id: 's1', name: 'krishna', title, prompt: 'x' } as any)
+  return placed
+}
 
+async function placeAndDraw($: any, placed: string[], title: string) {
   await $.prompt.submit({ text: NOTE(title), isMeta: true } as any)
   await settle()
+  expect(placed.length).toBe(1)
+  return $.ui.mount({
+    plugin: 'dev-team',
+    component: 'Placed',
+    requestId: `row:${placed[0]}`,
+    surface: 'desktop',
+    props: { id: placed[0], plugin: 'dev-team' },
+  } as any)
+}
 
-  // The Replies view lists it.
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await settle()
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.select({ key: 'view', value: 'replies' })
-  await settle()
-  expect((await label(pane, /57 of 57/)).color).toBe('#F97316')
-  await pane.unmount()
+test("a session dev's hidden report is placed in the chat, boxed in its color", async ($, on) => {
+  tools(on)
+  engine(on)
+  const placed = placing(on)
+  const title = '🟠 Krishna'
+  await $.tool.call({ tool: START, tool_use_id: 's1', name: 'krishna', title, prompt: 'x' } as any)
+
+  const row = await placeAndDraw($, placed, title)
+  expect((await label(row, /replied/)).text).toBe('Krishna replied')
+  expect((await label(row, /57 of 57/)).text).toBe('krishna: 57 of 57 passed\n\n- **Build:** ok')
+  expect(await boxOf(row, '#F97316')).not.toBe(undefined)
+  await row.unmount()
 })
 
-test('a note from a session that is no dev adds no reply', async ($, on) => {
+test('a session the Manager started before the mod loaded is learned from its note', async ($, on) => {
   tools(on)
-  // The chat row itself is added with $.session.append, which this test
-  // kit's version cannot stand in for; the Replies view shows the same reply.
-  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   engine(on)
-  await $.prompt.submit({ text: NOTE('Fix the login page'), isMeta: true } as any)
-  await settle()
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await settle()
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.select({ key: 'view', value: 'replies' })
-  await settle()
-  expect((await pane.find({ type: 'Text', text: /No replies yet/ }))?.text).toContain('No replies yet')
-  await pane.unmount()
+  const row = await placeAndDraw($, placing(on), '🟣 Iris')
+  expect((await label(row, /replied/)).text).toBe('Iris replied')
+  expect(await boxOf(row, '#A855F7')).not.toBe(undefined)
+  await row.unmount()
+})
+
+// --- The Manager's own words about a dev
+
+const said = ($: any, text: string) =>
+  $.ui.mount({
+    plugin: 'dev-team',
+    component: 'AssistantMessage',
+    requestId: 'a1',
+    surface: 'desktop',
+    props: { text, isFirstOfReply: true },
+  } as any)
+
+test("the Manager's lines about a dev are boxed in that dev's color; the rest stays as it was", async ($, on) => {
+  tools(on)
+  await $.tool.call({ tool: START, tool_use_id: 's1', name: 'krishna', title: '🟠 Krishna', prompt: 'x' } as any)
+  await $.tool.call({ tool: START, tool_use_id: 's2', name: 'iris', title: '🟣 Iris', prompt: 'x' } as any)
+
+  const ui = await said(
+    $,
+    "Here's where the team is:\n\n- 🟠 **Krishna**: 57 of 57 passed.\n  The flaky one is fixed.\n- 🟣 Iris: two fixes for the builder.\n\nI'll merge once both are done.",
+  )
+  const k = await label(ui, /57 of 57/)
+  expect(k.text).toBe('- Krishna: 57 of 57 passed.\n  The flaky one is fixed.')
+  expect(k.color).toBe('#F97316')
+  expect(await boxOf(ui, '#F97316')).not.toBe(undefined)
+  expect((await label(ui, /two fixes/)).color).toBe('#A855F7')
+  const md = (await ui.findAll({ type: 'Markdown' })).map((m: any) => m.props.text)
+  expect(md).toEqual(["Here's where the team is:", "I'll merge once both are done."])
+  await ui.unmount()
+
+  const plain = await said($, 'Nothing from the team yet; Krishnaraj is not a dev.')
+  expect((await plain.find({ type: 'Text', text: /engine row/ }))?.text).toBe('engine row')
+  await plain.unmount()
 })

@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Reply, Snapshot, Todos } from '../../types'
+import type { Snapshot, Todos } from '../../types'
 
 export type UI = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -12,8 +12,7 @@ export type ViewProps = {
   surface: string
   snap: Snapshot | null
   todos: Todos
-  replies: Reply[]
 }
 
-/** A view in the pane's dropdown. To add one: write a file, list it in views.tsx. */
+/** A tab of the pane. To add one: write a file, list it in views.tsx. */
 export type View = { id: string; label: string; draw: (p: ViewProps) => unknown }

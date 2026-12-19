@@ -12,6 +12,8 @@ export type DevInfo = {
   kind: 'agent' | 'session'
   /** For a session dev: its session id, once the app has answered with it. */
   sessionId?: string
+  /** For a subagent dev: its agent id, once the app has answered with it. */
+  agentId?: string
   startedAt?: number
 }
 
@@ -21,26 +23,13 @@ export type DevInfo = {
  */
 export type DevMap = Record<string, DevInfo>
 
-export type DevRow = {
-  id: string
-  label: string
-  role: string
-  color: string
-  dot: string
-  kind: 'agent' | 'session'
-  status: string
-  tokens?: number
-  window?: number
-}
-
 export type Snapshot = {
   context: { tokens?: number; window: number; percent?: number }
   limits: Bar[]
   usd?: number
-  devs: DevRow[]
 }
 
-/** One report a dev sent the Manager, as the Replies view and the chat row show it. */
+/** One report a dev sent the Manager, as its chat row shows it. */
 export type Reply = { label: string; role: string; color: string; dot: string; text: string; at: number }
 
 /** One line of TODO.md the pane shows: a heading or a checkbox item. */
@@ -56,6 +45,8 @@ declare module 'claude-code' {
       todos: Shaped<Todos>
       devs: Shaped<DevMap>
       replies: Shaped<Reply[]>
+      /** The dev whose reply was last clicked: the pane shows it, with a way to open it. */
+      picked: Shaped<DevInfo | null>
     }
   }
 }

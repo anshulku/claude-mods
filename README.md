@@ -4,7 +4,7 @@ A collection of mods for Claude Code. Each folder is one mod; install only the o
 
 | Mod | What it does |
 |---|---|
-| [dev-team](dev-team) | For a Manager session that runs a team of devs. Every dev gets **its own color and dot** (🔵 🟢 🟡 🟣 🟠 🔴 🟤 ⚪ ⚫), whether it is a subagent or a session of its own. When a dev reports back, its words appear in the Manager's chat **in its color**, under `🟢 Krishna replied`; a session dev's report, which the app hands the Manager hidden, is shown this way too. A **Dev team** pane on the right has a dropdown: **Usage** (leader context, plan usage with the day and time each limit resets, cost estimate), **Devs** (every dev in its color), **Replies** (every dev's reports, newest first, in its color) and **To-do** (the project's `TODO.md`, click to tick items off). |
+| [dev-team](dev-team) | For a Manager session that runs a team of devs. Every dev gets **its own color**, taken from the dot at the start of its session title (🔵 🟢 🟡 🟣 🟠 🔴 🟤 ⚪ ⚫). A dev's report, and every line where the Manager tells you about a dev (a line that starts with the dev's name), is drawn **in a box of that dev's color**. **Click a box** and the pane on the right shows which dev it was, with **Open beside** / **New window** to open its session. The **Dev team** pane has two tabs: **Usage** (leader context, plan usage with the day and time each limit resets, cost estimate) and **To-do** (the project's `TODO.md`, click to tick items off). Needs a recent Claude app (Claude Code 2.1.353 or later). |
 
 ## Install
 

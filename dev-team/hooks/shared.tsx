@@ -1,4 +1,4 @@
-import type { DevInfo, DevMap, Todos } from '../types'
+import type { DevInfo, DevMap, TodoLine, Todos } from '../types'
 
 export const TODO_FILE = 'TODO.md'
 
@@ -28,7 +28,7 @@ const ROLE_DOTS: Record<string, string> = {
 
 const DOT_PATTERN = /^\s*(🔵|🟢|🟡|🟣|🟠|🔴|🟤|⚪|⚫)\s*/u
 
-export const colorOfDot = (dot: string) => DOTS.find(d => d.dot === dot)?.color ?? DOTS[0].color
+export const colorOfDot = (dot: string) => DOTS.find(d => d.dot === dot)?.color ?? '#3B82F6'
 
 /** The dot a title starts with, if any. */
 export function dotIn(title: string): string | undefined {
@@ -70,7 +70,7 @@ export function dotOf(role: string, name: string): string {
   let hash = 0
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
   const extras = DOTS.filter(d => !Object.values(ROLE_DOTS).includes(d.dot))
-  return extras[hash % extras.length].dot
+  return extras[hash % extras.length]?.dot ?? '🔵'
 }
 
 /**
@@ -133,6 +133,76 @@ export function sessionTitleIn(text: string): string | undefined {
   return text.match(/[Tt]he session "([^"]+)"/)?.[1]
 }
 
+/** The session id in that note: `The session "<title>" you started (local_...)`. */
+export function sessionIdIn(text: string): string | undefined {
+  return text.match(/you started \((local_[0-9a-f-]{8,})\)/)?.[1]
+}
+
+/** A part of the Manager's reply: about one dev (a line that opens with its name), or not. */
+export type Chunk = { dev?: DevInfo; text: string }
+
+const ANY_DOT = /^\s*(🔵|🟢|🟡|🟣|🟠|🔴|🟤|⚪|⚫)\s*/u
+
+/** The dev a line opens with: "- 🔵 **Radha**: done" or "Radha finished ...". */
+export function devAtStart(line: string, list: DevInfo[]): DevInfo | undefined {
+  const head = line
+    .replace(/^\s*(?:[-*•]|\d+[.)])?\s*/, '')
+    .replace(/^[*_]+/, '')
+    .replace(ANY_DOT, '')
+    .replace(/^[*_]+/, '')
+    .toLowerCase()
+  return list.find(d => {
+    const name = d.label.toLowerCase()
+    return name.length > 1 && head.startsWith(name) && !/[\p{L}\p{N}]/u.test(head.charAt(name.length))
+  })
+}
+
+/**
+ * The Manager's reply cut where it talks about a dev: a line opening with a
+ * dev's name starts that dev's part, which runs to the next blank line, the
+ * next dev's line or a heading. Code blocks are left whole.
+ */
+export function chunksByDev(text: string, map: DevMap): Chunk[] {
+  const list = uniqueDevs(map)
+  const chunks: Chunk[] = []
+  let current: Chunk | undefined
+  let isCode = false
+  const close = () => {
+    if (current) chunks.push(current)
+    current = undefined
+  }
+  for (const line of text.split('\n')) {
+    const fence = /^\s*```/.test(line)
+    const dev = isCode || fence ? undefined : devAtStart(line, list)
+    if (fence) isCode = !isCode
+    if (dev) {
+      close()
+      current = { dev, text: line }
+    } else if (current?.dev && (line.trim() === '' || /^\s*#/.test(line) || fence)) {
+      close()
+      current = { text: line }
+    } else if (current) {
+      current.text += `\n${line}`
+    } else {
+      current = { text: line }
+    }
+  }
+  close()
+  return chunks
+}
+
+/** Markdown as plain text for a Text: no bold, code ticks or leading dot. */
+export function plainText(markdown: string): string {
+  return markdown
+    .split('\n')
+    .map(line => line.replace(/^(\s*(?:[-*•]\s*)?)(?:\*\*|__)?(?:🔵|🟢|🟡|🟣|🟠|🔴|🟤|⚪|⚫)\s*/u, '$1'))
+    .join('\n')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+}
+
 /** When a limit resets, as "Fri 3:00 PM (in 2h 14m)"; undefined when it can't be read. */
 export function resetText(resetsAt: string | undefined, now = Date.now()): string | undefined {
   if (!resetsAt) return undefined
@@ -170,11 +240,11 @@ export const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
 
 /** Reads TODO.md's headings and `- [ ]` / `- [x]` items. */
 export function parseTodo(source: string): Todos {
-  const lines = source.split('\n').flatMap((raw, line) => {
+  const lines = source.split('\n').flatMap((raw, line): TodoLine[] => {
     const item = raw.match(/^\s*[-*] \[( |x|X)\] (.*)$/)
-    if (item) return [{ line, text: item[2], kind: 'item' as const, isDone: item[1] !== ' ' }]
+    if (item) return [{ line, text: item[2] ?? '', kind: 'item', isDone: item[1] !== ' ' }]
     const heading = raw.match(/^#{1,6} (.*)$/)
-    if (heading) return [{ line, text: heading[1], kind: 'heading' as const, isDone: false }]
+    if (heading) return [{ line, text: heading[1] ?? '', kind: 'heading', isDone: false }]
     return []
   })
   return { isFound: true, lines }

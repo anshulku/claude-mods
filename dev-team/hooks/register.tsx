@@ -1,33 +1,37 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
-import type { DevInfo, DevMap, DevRow, Reply, Snapshot, Todos } from '../types'
+import type { DevInfo, DevMap, Reply, Snapshot, Todos } from '../types'
 import {
   TODO_FILE,
+  chunksByDev,
+  clip,
   colorOfDot,
   devFor,
   findDev,
   isDevWorktree,
   nameInTitle,
   parseTodo,
-  clip,
   pickDot,
+  plainText,
   reportIn,
   roleOf,
+  sessionIdIn,
   sessionTitleIn,
   stripDot,
   toggleLine,
-  uniqueDevs,
   withDev,
 } from './shared'
+import type { UI } from './views/index'
 import { VIEWS } from './views/views'
 
 const PANE = 'dev-team'
+const PANE_TITLE = 'Dev team'
 
 // Change a shape tag when that value's fields change: it declines what an
 // earlier version stored, which outlives a reload.
 const snapshot = atom({ plugin: 'dev-team', key: 'snapshot' } as const, null as Snapshot | null, {
-  shape: 'snapshot-3',
+  shape: 'snapshot-4',
 })
 const view = atom({ plugin: 'dev-team', key: 'view' } as const, 'usage', { shape: 'view-1' })
 const emptyTodos: Todos = { isFound: false, lines: [] }
@@ -38,6 +42,7 @@ const emptyDevs: DevMap = {}
 const devs = atom({ plugin: 'dev-team', key: 'devs' } as const, emptyDevs, { shape: 'devs-2' })
 const emptyReplies: Reply[] = []
 const replies = atom({ plugin: 'dev-team', key: 'replies' } as const, emptyReplies, { shape: 'replies-1' })
+const picked = atom({ plugin: 'dev-team', key: 'picked' } as const, null as DevInfo | null, { shape: 'picked-1' })
 
 /** How many lines of a reply the chat shows before ctrl+o (the full transcript). */
 const REPLY_LINES = 14
@@ -48,45 +53,43 @@ const isSendMessage = (tool: string) => tool === 'SendMessage'
 
 type SessionInput = { name?: string; title?: string; prompt?: string; proposal_id?: string }
 
+/**
+ * A dev's words in a box of its color. A click picks the dev: the pane on
+ * the right then shows who it is, with a button that opens its session.
+ */
+function devCard(ui: UI, dev: DevInfo, key: string, words: string, onPick: () => Promise<unknown>, title?: string) {
+  const { Box, Button, Text } = ui
+  return (
+    <Button key={key} plain label={`${dev.label}: ${clip(words, 1)}`} onPress={onPick}>
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+        {title !== undefined && (
+          <Text color={dev.color} bold>
+            {title}
+          </Text>
+        )}
+        <Text color={dev.color}>{words}</Text>
+      </Box>
+    </Button>
+  )
+}
+
+/** A click on a dev's box: the pane shows that dev, opening if it was closed. */
+function pickerFor($: EngineInterface, dev: DevInfo) {
+  return async () => {
+    await update($, picked, () => dev)
+    await $.ui.open({ id: PANE, title: PANE_TITLE })
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'dev-team',
-      description: 'Open the Dev team pane: usage, devs and the project to-do list',
+      description: 'Open the Dev team pane: usage and the project to-do list',
     })
 
     const refreshUsage = async () => {
       const usage = await $.session.usage()
-      const agents = await $.agent.list()
-      const known = await read($, devs)
-      const agentRows: DevRow[] = agents
-        .filter(a => a.taskStatus !== 'killed')
-        .slice(-12)
-        .map(a => {
-          const dev = devFor(known, a.id, a.name ?? a.description ?? a.type)
-          return {
-            id: a.id,
-            label: dev.label,
-            role: dev.role,
-            color: dev.color,
-            dot: dev.dot,
-            kind: 'agent' as const,
-            status: a.status,
-            tokens: a.tokenCount,
-            window: a.contextWindowSize,
-          }
-        })
-      const sessionRows: DevRow[] = uniqueDevs(known)
-        .filter(d => d.kind === 'session')
-        .map(d => ({
-          id: d.sessionId ?? d.label,
-          label: d.label,
-          role: d.role,
-          color: d.color,
-          dot: d.dot,
-          kind: 'session' as const,
-          status: 'own session (see sidebar)',
-        }))
       const fresh: Snapshot = {
         context: {
           tokens: usage.context.tokens,
@@ -99,7 +102,6 @@ export const register: Register = on => {
           resetsAt: r.resetsAt,
         })),
         usd: usage.cost?.usd,
-        devs: [...sessionRows, ...agentRows],
       }
       await update($, snapshot, () => fresh)
     }
@@ -121,13 +123,13 @@ export const register: Register = on => {
     $.clock.every(5000, refresh)
     // Only the Manager opens the pane by itself; a dev's session, in its own
     // worktree, opens it only on /dev-team.
-    if (!isDevWorktree(e.cwd)) void $.ui.open({ id: PANE, title: 'Dev team' })
+    if (!isDevWorktree(e.cwd)) void $.ui.open({ id: PANE, title: PANE_TITLE })
 
     return next(e)
   })
 
   on('command.run', { command: 'dev-team' }, async $ => {
-    await $.ui.open({ id: PANE, title: 'Dev team' })
+    await $.ui.open({ id: PANE, title: PANE_TITLE })
 
     return { text: 'Dev team pane opened.' }
   })
@@ -147,67 +149,118 @@ export const register: Register = on => {
       : (input.name ?? input.description ?? 'dev')
     const role = roleOf(`${name} ${title} ${input.description ?? ''} ${input.subagent_type ?? ''}`)
     const startedAt = Date.now()
-    let dev: DevInfo = { label: stripDot(isSession && title ? nameInTitle(title) : name), role, color: '', dot: '', kind: isSession ? 'session' : 'agent', startedAt }
+    const keys = [e.tool_use_id, name, title, nameInTitle(title || name)]
+    let dev: DevInfo = {
+      label: stripDot(isSession && title ? nameInTitle(title) : name),
+      role,
+      color: '',
+      dot: '',
+      kind: isSession ? 'session' : 'agent',
+      startedAt,
+    }
     await update($, devs, map => {
       const dot = pickDot(map ?? {}, role, name, title)
       dev = { ...dev, dot, color: colorOfDot(dot) }
-      return withDev(map ?? {}, dev, [e.tool_use_id, name, title, nameInTitle(title || name)])
+      return withDev(map ?? {}, dev, keys)
     })
 
     const ran = await next(e)
     const said = JSON.stringify(ran.result ?? '')
     const agentId = (ran.result as { agentId?: string } | undefined)?.agentId
     const sessionId = said.match(/(local_[0-9a-f-]{8,})/)?.[1]
-    if (agentId) await update($, devs, map => withDev(map, dev, [agentId]))
+    if (agentId) {
+      dev = { ...dev, agentId }
+      await update($, devs, map => withDev(map, dev, [...keys, agentId]))
+    }
     if (sessionId) {
       dev = { ...dev, sessionId }
-      await update($, devs, map => withDev(map, dev, [e.tool_use_id, name, title, nameInTitle(title || name), sessionId]))
+      await update($, devs, map => withDev(map, dev, [...keys, sessionId]))
     }
 
     return ran
   })
 
   // A session dev's report reaches the Manager as a note the chat hides.
-  // Show it: a colored row of the dev's words in the chat, and the Replies view.
+  // Show it as a boxed row of the dev's words at the chat's end. A session the
+  // Manager started before this mod loaded is learned from the note itself.
   on('prompt.submit', async ($, e, next) => {
     const ran = await next(e)
     const title = sessionTitleIn(e.text)
     const report = reportIn(e.text)
     if (!title || report === undefined) return ran
 
-    const dev = findDev(await read($, devs), title)
+    const sessionId = sessionIdIn(e.text)
+    let dev = findDev(await read($, devs), sessionId, title)
+    if (!dev && sessionId) {
+      await update($, devs, map => {
+        const role = roleOf(title)
+        const dot = pickDot(map ?? {}, role, title, title)
+        const learned: DevInfo = {
+          label: nameInTitle(title),
+          role,
+          dot,
+          color: colorOfDot(dot),
+          kind: 'session',
+          sessionId,
+          startedAt: Date.now(),
+        }
+        dev = learned
+        return withDev(map ?? {}, learned, [title, nameInTitle(title), sessionId])
+      })
+    }
     if (!dev) return ran
     const reply: Reply = { label: dev.label, role: dev.role, color: dev.color, dot: dev.dot, text: report, at: Date.now() }
     await update($, replies, list => [...(list ?? []), reply].slice(-40))
-    void $.session.append({
-      message: {
-        type: 'system',
-        content: [{ type: 'text', text: `${dev.dot} ${dev.label} replied:\n${report}` }],
-        name: 'dev-team.reply',
-        data: reply,
-      },
-    }).catch(() => {})
+    void $.ui.place({ id: `reply-${reply.at}` }).catch(() => {})
 
     return ran
   })
 
-  // That row: the dev's name and its words, in its color, no box.
-  on('ui.render', { plugin: 'dev-team', component: 'reply' }, async ($, e, next) => {
-    const reply = (e.props as { data?: Reply }).data
+  // That row, placed at the chat's end (drawn on every surface, the phone's
+  // included): the dev's words, boxed in its color.
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    const { id, plugin } = e.props
+    if (plugin !== 'dev-team' || !id.startsWith('reply-')) return next(e)
+    const reply = (await read($, replies)).find(r => `reply-${r.at}` === id)
     if (!reply) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
+    const dev: DevInfo = findDev(await read($, devs), reply.label) ?? {
+      label: reply.label,
+      role: reply.role,
+      color: reply.color,
+      dot: reply.dot,
+      kind: 'session',
+    }
+    const ui = $.ui.resolve(e)
+    return devCard(ui, dev, id, clip(reply.text, REPLY_LINES), pickerFor($, dev), `${dev.label} replied`)
+  })
+
+  // The Manager's own reply: each part where it tells you about a dev (a line
+  // opening with the dev's name) is boxed in that dev's color.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    const known = await read($, devs)
+    if (Object.keys(known).length === 0) return next(e)
+    const chunks = chunksByDev(e.props.text, known)
+    if (!chunks.some(c => c.dev)) return next(e)
+
+    const ui = $.ui.resolve(e)
+    const { Box, Markdown } = ui
     return (
-      <Box flexDirection="column">
-        <Text color={reply.color} bold>
-          {reply.dot} {reply.label} replied
-        </Text>
-        <Text color={reply.color}>{clip(reply.text, REPLY_LINES)}</Text>
+      <Box flexDirection="column" gap={1}>
+        {chunks
+          .filter(c => c.text.trim() !== '')
+          .map((c, i) =>
+            c.dev ? (
+              devCard(ui, c.dev, `say-${i}`, plainText(c.text), pickerFor($, c.dev))
+            ) : (
+              <Markdown key={`md-${i}`} text={c.text.trim()} />
+            ),
+          )}
       </Box>
     )
   })
 
   // The row where the Manager starts or messages a dev: one line in its color
-  // above the app's own row (which keeps its link to the session), no box.
+  // above the app's own row (which keeps its link to the session).
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const { tool } = e.props
     const isAgent = tool === 'Agent'
@@ -229,86 +282,144 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         <Text color={dev.color} bold>
-          {verb} {dev.dot} {dev.label} ({dev.role})
+          {verb} {dev.label} ({dev.role})
         </Text>
         {row}
       </Box>
     )
   })
 
-  // A foreground subagent's answer, under its call row.
+  // A foreground subagent's answer, under its call row, boxed in its color.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     if (e.props.tool !== 'Agent') return next(e)
 
     const dev = (await read($, devs))[e.props.tool_use_id]
     if (!dev) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     const result = await next(e)
 
     return (
-      <Box flexDirection="column">
-        <Text color={dev.color} bold>
-          {dev.dot} {dev.label} replied
-        </Text>
+      <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+        <Button key={`answer-${e.props.tool_use_id}`} plain label={`${dev.label} replied`} onPress={pickerFor($, dev)}>
+          <Text color={dev.color} bold>
+            {dev.label} replied
+          </Text>
+        </Button>
         {result}
       </Box>
     )
   })
 
   // A dev's report the chat does show: a subagent's hand-back or finished
-  // notice, or a session's message. Its words in the dev's color, no box.
+  // notice, or a session's message, boxed in the dev's color.
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
     const { from, task, text, origin, isExpanded } = e.props
     if (origin.kind === 'composer') return next(e)
 
     const known = await read($, devs)
-    const dev = findDev(known, task?.toolUseId, task?.id, from?.name, sessionTitleIn(text ?? ''))
+    const note = text ?? ''
+    const dev = findDev(known, task?.toolUseId, task?.id, from?.name, sessionIdIn(note), sessionTitleIn(note))
     if (!dev) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
+    const ui = $.ui.resolve(e)
     const what = task
       ? `finished${task.status && task.status !== 'completed' ? ` (${task.status})` : ''}`
       : 'replied'
-    const words = reportIn(text ?? '') ?? text ?? ''
-
+    const words = reportIn(note) ?? note
+    const card = devCard(
+      ui,
+      dev,
+      `note-${e.requestId}`,
+      isExpanded ? words : clip(words, REPLY_LINES),
+      pickerFor($, dev),
+      `${dev.label} ${what}`,
+    )
+    if (!isExpanded) return card
+    const { Box } = ui
     return (
       <Box flexDirection="column">
-        <Text color={dev.color} bold>
-          {dev.dot} {dev.label} {what}
-        </Text>
-        {words !== '' && (
-          <Text color={dev.color}>{isExpanded ? words : clip(words, REPLY_LINES)}</Text>
-        )}
-        {isExpanded && (await next(e))}
+        {card}
+        {await next(e)}
       </Box>
     )
   })
 
-  // The pane: a dropdown of views, then the chosen view.
+  // The pane: the dev last clicked, if any, then two tabs: Usage and To-do.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const { Box, Select } = ui
+    const { Box, Button, Text } = ui
     const chosen = await read($, view)
-    const current = VIEWS.find(v => v.id === chosen) ?? VIEWS[0]
+    const current = VIEWS.find(v => v.id === chosen) ?? VIEWS[0]!
     const snap = await read($, snapshot)
     const list = await read($, todos)
+    const dev = await read($, picked)
     const said = await read($, replies)
+    const last = dev ? [...said].reverse().find(r => r.label === dev.label) : undefined
     const toggle = async (line: number) => {
       const source = await $.fs.read(TODO_FILE)
       const changed = toggleLine(source, line)
       await $.fs.write(TODO_FILE, changed)
       await update($, todos, () => parseTodo(changed))
     }
+    const openSession = async (sessionId: string, target: 'split' | 'window') => {
+      const tool = (await $.tool.list()).find(t => /(^|__)open_session_in$/.test(t.name))?.name
+      if (!tool) {
+        $.ui.toast('This app cannot open a session from a mod: open it from the sidebar.')
+        return
+      }
+      const done = (await $.tool.call({ tool, session_id: sessionId, target } as never)) as {
+        isError?: boolean
+        text?: string
+        deny?: string
+      }
+      if (done.deny || done.isError) $.ui.toast(done.deny ?? done.text ?? 'Could not open the session.')
+    }
 
     return (
       <Box flexDirection="column" gap={1}>
-        <Select
-          key="view"
-          label="View"
-          value={current.id}
-          options={VIEWS.map(v => ({ value: v.id, label: v.label }))}
-          onSelect={value => void update($, view, () => value)}
-        />
-        {current.draw({ toggle, ui, surface: e.surface, snap, todos: list, replies: said }) as never}
+        {dev && (
+          <Box flexDirection="column" borderStyle="round" borderColor={dev.color} paddingX={1}>
+            <Text color={dev.color} bold>
+              {dev.label}
+            </Text>
+            <Text dimColor>
+              {dev.role === 'Helper' ? '' : `${dev.role} · `}
+              {dev.kind === 'session' ? 'its own session' : 'a subagent of this session'}
+            </Text>
+            {last && <Text>{clip(last.text, 6)}</Text>}
+            <Box flexDirection="row" gap={1}>
+              {dev.kind === 'session' && dev.sessionId && (
+                <Button key="open-split" variant="primary" onPress={() => openSession(dev.sessionId as string, 'split')}>
+                  Open beside
+                </Button>
+              )}
+              {dev.kind === 'session' && dev.sessionId && (
+                <Button key="open-window" onPress={() => openSession(dev.sessionId as string, 'window')}>
+                  New window
+                </Button>
+              )}
+              {dev.kind === 'agent' && dev.agentId && (
+                <Button key="open-agent" variant="primary" onPress={() => $.ui.view({ agentId: dev.agentId as string })}>
+                  Show its chat
+                </Button>
+              )}
+              <Button key="unpick" dimColor onPress={() => update($, picked, () => null)}>
+                Close
+              </Button>
+            </Box>
+          </Box>
+        )}
+        <Box flexDirection="row" gap={1}>
+          {VIEWS.map(v => (
+            <Button
+              key={`tab-${v.id}`}
+              variant={v.id === current.id ? 'primary' : 'secondary'}
+              onPress={() => update($, view, () => v.id)}
+            >
+              {v.label}
+            </Button>
+          ))}
+        </Box>
+        {current.draw({ toggle, ui, surface: e.surface, snap, todos: list }) as never}
       </Box>
     )
   })
