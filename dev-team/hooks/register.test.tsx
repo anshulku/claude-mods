@@ -138,7 +138,7 @@ test('the pane opens on the Usage tab, with when each limit resets', async ($, o
   }
 })
 
-test('the To-do tab shows TODO.md, and ticking an item writes it', async ($, on) => {
+test('the To-do tab splits TODO.md into Not done and Completed; ticking an item moves it and writes the file', async ($, on) => {
   const file = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await settle()
@@ -147,10 +147,16 @@ test('the To-do tab shows TODO.md, and ticking an item writes it', async ($, on)
   await ui.press({ key: 'tab-todo' })
   expect((await ui.find({ key: 'tab-todo' }))?.props.variant).toBe('primary')
   expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('1 of 2 done · TODO.md')
+  const order = async () =>
+    (await ui.findAll({ type: 'Text' }))
+      .map((t: any) => t.text)
+      .filter((t: string) => /^(Not done|Completed) \(|^Add settings|^Make the app|^Settings$|^Nothing/.test(t))
+  expect(await order()).toEqual(['Not done (1)', 'Settings', 'Add settings screen', 'Completed (1)', 'Settings', 'Make the app icon'])
   await ui.press({ key: 'todo-1' })
   await settle()
   expect(JSON.stringify(file.written)).toContain('- [x] Add settings screen')
   expect((await ui.find({ type: 'Text', text: /of 2 done/ }))?.text).toBe('2 of 2 done · TODO.md')
+  expect(await order()).toEqual(['Not done (0)', 'Nothing left to do.', 'Completed (2)', 'Settings', 'Add settings screen', 'Make the app icon'])
   await ui.unmount()
 })
 
