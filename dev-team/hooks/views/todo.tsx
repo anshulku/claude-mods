@@ -48,6 +48,17 @@ function items(ui: UI, entries: Entry[], toggle: (line: number) => Promise<void>
 }
 
 /**
+ * The tabs' two tones. An app draws the chosen tab as a picture (so its
+ * bottom corners can flare into the strip under it), and a picture can't
+ * follow the theme, so the app gets fixed colors; the terminal its theme's.
+ */
+export function tones(surface: string) {
+  return surface === 'terminal'
+    ? { dark: 'text', light: 'inverseText' }
+    : { dark: '#1F1F1F', light: '#FFFFFF' }
+}
+
+/**
  * Rounded corners for a filled Box: a round border in the fill's own color.
  * The terminal draws a border as a line of cells, so there it gets none.
  */
@@ -58,9 +69,41 @@ export function rounded(surface: string, fill: string) {
 }
 
 /**
+ * The chosen tab as a folder tab: rounded on top, and at the bottom its sides
+ * flare outward into the strip under it, so the two read as one shape.
+ */
+export function folderTab(label: string, dark: string, light: string) {
+  const height = 30
+  const flare = 8
+  const corner = 9
+  const body = Math.round(label.length * 8.6 + 28)
+  const width = body + flare * 2
+  const left = flare
+  const right = flare + body
+  const path = [
+    `M0 ${height}`,
+    `Q${left} ${height} ${left} ${height - flare}`,
+    `L${left} ${corner}`,
+    `Q${left} 0 ${left + corner} 0`,
+    `L${right - corner} 0`,
+    `Q${right} 0 ${right} ${corner}`,
+    `L${right} ${height - flare}`,
+    `Q${right} ${height} ${width} ${height}`,
+    'Z',
+  ].join(' ')
+  const source =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<path d="${path}" fill="${dark}"/>` +
+    `<text x="${width / 2}" y="${height / 2 + 5}" text-anchor="middle" fill="${light}" ` +
+    `font-family="-apple-system, BlinkMacSystemFont, system-ui, sans-serif" font-size="15" font-weight="600">` +
+    `${label.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text></svg>`
+  return { source, width, height }
+}
+
+/**
  * The To-do tab's sub-tabs, Not done and Done: a dark strip, the chosen tab's
- * color, right under it so it reads as part of To-do. The chosen sub-tab is a
- * light pill on it, dark text; the other is light text on the strip.
+ * color, joined to it. The chosen sub-tab is a light pill with dark text; the
+ * other is light text on the strip.
  */
 export function subTabs(
   ui: UI,
@@ -70,6 +113,7 @@ export function subTabs(
   choose: (tab: 'open' | 'done') => Promise<unknown>,
 ) {
   const { Box, Button, Text } = ui
+  const { dark, light } = tones(surface)
   const entries = withHeadings(list.lines)
   const done = entries.filter(e => e.item.isDone).length
   const tabs = [
@@ -77,18 +121,18 @@ export function subTabs(
     { id: 'done' as const, label: `Done (${done})` },
   ]
   return (
-    <Box flexDirection="row" gap={1} paddingX={0.5} paddingY={0.25} {...rounded(surface, 'text')}>
+    <Box flexDirection="row" gap={0.5} paddingX={0.25} alignItems="center" {...rounded(surface, dark)}>
       {tabs.map(t => (
         <Button key={`sub-${t.id}`} plain label={t.label} onPress={() => choose(t.id)}>
           {t.id === chosen ? (
-            <Box paddingX={1} {...rounded(surface, 'inverseText')}>
-              <Text size="footnote" color="text" bold>
+            <Box paddingX={0.5} {...rounded(surface, light)}>
+              <Text size="footnote" color={dark} bold>
                 {t.label}
               </Text>
             </Box>
           ) : (
-            <Box paddingX={1}>
-              <Text size="footnote" color="inverseText">
+            <Box paddingX={0.5}>
+              <Text size="footnote" color={light}>
                 {t.label}
               </Text>
             </Box>

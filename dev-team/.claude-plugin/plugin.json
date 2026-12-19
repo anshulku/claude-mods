@@ -1,6 +1,6 @@
 {
   "name": "dev-team",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "For a Manager running a team of devs: each dev's replies boxed in its own color, click one to see and open that dev, and a pane with Usage and To-do tabs.",
   "types": "./types/index.d.ts"
 }

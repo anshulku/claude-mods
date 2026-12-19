@@ -23,7 +23,7 @@ import {
   withDev,
 } from './shared'
 import type { UI } from './views/index'
-import { rounded, subTabs } from './views/todo'
+import { folderTab, rounded, subTabs, tones } from './views/todo'
 import { VIEWS } from './views/views'
 
 const PANE = 'dev-team'
@@ -345,6 +345,9 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
+    // The terminal draws no pictures.
+    const Svg = 'Svg' in ui ? ui.Svg : undefined
+    const tone = tones(e.surface)
     const chosen = await read($, view)
     const current = VIEWS.find(v => v.id === chosen) ?? VIEWS[0]!
     const snap = await read($, snapshot)
@@ -408,22 +411,30 @@ export const register: Register = on => {
           </Box>
         )}
         <Box flexDirection="column">
-          <Box flexDirection="row" gap={0.5}>
-            {VIEWS.map(v => (
-              <Button key={`tab-${v.id}`} plain label={v.label} onPress={() => update($, view, () => v.id)}>
-                {v.id === current.id ? (
-                  <Box paddingX={1} paddingY={0.25} {...rounded(e.surface, 'text')}>
-                    <Text color="inverseText" bold>
-                      {v.label}
-                    </Text>
-                  </Box>
-                ) : (
-                  <Box paddingX={1} paddingY={0.25}>
-                    <Text dimColor>{v.label}</Text>
-                  </Box>
-                )}
-              </Button>
-            ))}
+          <Box flexDirection="row" alignItems="flex-end">
+            {VIEWS.map(v => {
+              const isChosen = v.id === current.id
+              // The chosen tab with a strip under it flares into the strip.
+              const joins = isChosen && v.id === 'todo' && list.isFound && Svg !== undefined
+              const tab = joins ? folderTab(v.label, tone.dark, tone.light) : undefined
+              return (
+                <Button key={`tab-${v.id}`} plain label={v.label} onPress={() => update($, view, () => v.id)}>
+                  {tab && Svg ? (
+                    <Svg source={tab.source} width={tab.width} height={tab.height} alt={`${v.label} (chosen)`} />
+                  ) : isChosen ? (
+                    <Box paddingX={1} paddingY={0.25} {...rounded(e.surface, tone.dark)}>
+                      <Text color={tone.light} bold>
+                        {v.label}
+                      </Text>
+                    </Box>
+                  ) : (
+                    <Box paddingX={1} paddingY={0.25}>
+                      <Text dimColor>{v.label}</Text>
+                    </Box>
+                  )}
+                </Button>
+              )
+            })}
           </Box>
           {current.id === 'todo' && list.isFound && subTabs(ui, e.surface, list, sub, tab => update($, todoTab, () => tab))}
         </Box>

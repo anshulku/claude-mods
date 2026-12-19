@@ -97,8 +97,8 @@ function tools(on: any) {
 
 /** Whether a tab is drawn as the chosen one: on the dark fill. */
 async function isDark(ui: any, key: string) {
-  const tab: any = await ui.find({ key })
-  return tab?.children?.[0]?.props.backgroundColor === 'text'
+  const inner = ((await ui.find({ key })) as any)?.children?.[0]
+  return inner?.type === 'Svg' || ['text', '#1F1F1F'].includes(inner?.props.backgroundColor)
 }
 
 /** The box of a dev's color in a drawing, if there is one. */
@@ -155,22 +155,27 @@ test('the To-do tab has two sub-tabs, Not done and Done; ticking an item moves i
   expect(await isDark(ui, 'tab-todo')).toBe(true)
   expect(await isDark(ui, 'tab-usage')).toBe(false)
   // The sub-tabs sit on a strip of the same dark, right under the tab.
-  const darks = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === 'text')
-  expect(darks.length).toBe(2)
-  expect(darks.every((b: any) => b.props.borderStyle === 'round')).toBe(true)
+  // The chosen tab is a folder tab whose bottom flares into the strip.
+  const tab: any = (await ui.find({ key: 'tab-todo' }) as any)?.children?.[0]
+  expect(tab.type).toBe('Svg')
+  expect(tab.props.source).toContain('fill="#1F1F1F"')
+  expect(tab.props.source).toContain('>To-do</text>')
+  const strip = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === '#1F1F1F')
+  expect(strip.length).toBe(1)
+  expect((strip[0] as any).props.borderStyle).toBe('round')
   // The chosen sub-tab is a light pill with dark text; the other light text on the dark.
   const pill = async (id: string) => ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.props.backgroundColor
   const word = async (re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.props.color
-  expect(await pill('open')).toBe('inverseText')
-  expect(await word(/^Not done/)).toBe('text')
+  expect(await pill('open')).toBe('#FFFFFF')
+  expect(await word(/^Not done/)).toBe('#1F1F1F')
   expect(await pill('done')).toBe(undefined)
-  expect(await word(/^Done/)).toBe('inverseText')
+  expect(await word(/^Done/)).toBe('#FFFFFF')
   const shown = async () =>
     (await ui.findAll({ type: 'Text' }))
       .map((t: any) => t.text)
       .filter((t: string) => /^(Not done|Done) \(|^Add settings|^Make the app|^Settings$|^Nothing/.test(t))
   const chosen = async (id: string) =>
-    ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.props.backgroundColor === 'inverseText'
+    ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.props.backgroundColor === '#FFFFFF'
 
   // Not done is the sub-tab it opens on.
   expect(await shown()).toEqual(['Not done (1)', 'Done (1)', 'Settings', 'Add settings screen'])
