@@ -23,7 +23,7 @@ import {
   withDev,
 } from './shared'
 import type { UI } from './views/index'
-import { subTabs } from './views/todo'
+import { rounded, subTabs } from './views/todo'
 import { VIEWS } from './views/views'
 
 const PANE = 'dev-team'
@@ -408,24 +408,24 @@ export const register: Register = on => {
           </Box>
         )}
         <Box flexDirection="column">
-          <Box flexDirection="row">
+          <Box flexDirection="row" gap={0.5}>
             {VIEWS.map(v => (
               <Button key={`tab-${v.id}`} plain label={v.label} onPress={() => update($, view, () => v.id)}>
                 {v.id === current.id ? (
-                  <Box backgroundColor="text" paddingX={1} paddingY={0.5}>
+                  <Box paddingX={1} paddingY={0.25} {...rounded(e.surface, 'text')}>
                     <Text color="inverseText" bold>
                       {v.label}
                     </Text>
                   </Box>
                 ) : (
-                  <Box paddingX={1} paddingY={0.5}>
+                  <Box paddingX={1} paddingY={0.25}>
                     <Text dimColor>{v.label}</Text>
                   </Box>
                 )}
               </Button>
             ))}
           </Box>
-          {current.id === 'todo' && list.isFound && subTabs(ui, list, sub, tab => update($, todoTab, () => tab))}
+          {current.id === 'todo' && list.isFound && subTabs(ui, e.surface, list, sub, tab => update($, todoTab, () => tab))}
         </Box>
         {current.draw({
           toggle,

@@ -157,12 +157,20 @@ test('the To-do tab has two sub-tabs, Not done and Done; ticking an item moves i
   // The sub-tabs sit on a strip of the same dark, right under the tab.
   const darks = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === 'text')
   expect(darks.length).toBe(2)
-  expect((await ui.find({ type: 'Text', text: /^Not done/ }))?.props.color).toBe('inverseText')
+  expect(darks.every((b: any) => b.props.borderStyle === 'round')).toBe(true)
+  // The chosen sub-tab is a light pill with dark text; the other light text on the dark.
+  const pill = async (id: string) => ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.props.backgroundColor
+  const word = async (re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.props.color
+  expect(await pill('open')).toBe('inverseText')
+  expect(await word(/^Not done/)).toBe('text')
+  expect(await pill('done')).toBe(undefined)
+  expect(await word(/^Done/)).toBe('inverseText')
   const shown = async () =>
     (await ui.findAll({ type: 'Text' }))
       .map((t: any) => t.text)
       .filter((t: string) => /^(Not done|Done) \(|^Add settings|^Make the app|^Settings$|^Nothing/.test(t))
-  const chosen = async (id: string) => ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.children?.[0]?.props.bold
+  const chosen = async (id: string) =>
+    ((await ui.find({ key: `sub-${id}` })) as any)?.children?.[0]?.props.backgroundColor === 'inverseText'
 
   // Not done is the sub-tab it opens on.
   expect(await shown()).toEqual(['Not done (1)', 'Done (1)', 'Settings', 'Add settings screen'])

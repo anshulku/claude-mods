@@ -48,10 +48,27 @@ function items(ui: UI, entries: Entry[], toggle: (line: number) => Promise<void>
 }
 
 /**
- * The To-do tab's sub-tabs, Not done and Done: a strip in the chosen tab's
- * dark color, drawn right under it, so it reads as part of To-do.
+ * Rounded corners for a filled Box: a round border in the fill's own color.
+ * The terminal draws a border as a line of cells, so there it gets none.
  */
-export function subTabs(ui: UI, list: Todos, chosen: 'open' | 'done', choose: (tab: 'open' | 'done') => Promise<unknown>) {
+export function rounded(surface: string, fill: string) {
+  return surface === 'terminal'
+    ? { backgroundColor: fill }
+    : { backgroundColor: fill, borderStyle: 'round', borderColor: fill }
+}
+
+/**
+ * The To-do tab's sub-tabs, Not done and Done: a dark strip, the chosen tab's
+ * color, right under it so it reads as part of To-do. The chosen sub-tab is a
+ * light pill on it, dark text; the other is light text on the strip.
+ */
+export function subTabs(
+  ui: UI,
+  surface: string,
+  list: Todos,
+  chosen: 'open' | 'done',
+  choose: (tab: 'open' | 'done') => Promise<unknown>,
+) {
   const { Box, Button, Text } = ui
   const entries = withHeadings(list.lines)
   const done = entries.filter(e => e.item.isDone).length
@@ -60,20 +77,22 @@ export function subTabs(ui: UI, list: Todos, chosen: 'open' | 'done', choose: (t
     { id: 'done' as const, label: `Done (${done})` },
   ]
   return (
-    <Box flexDirection="row" gap={2} backgroundColor="text" paddingX={1} paddingY={0.5}>
+    <Box flexDirection="row" gap={1} paddingX={0.5} paddingY={0.25} {...rounded(surface, 'text')}>
       {tabs.map(t => (
         <Button key={`sub-${t.id}`} plain label={t.label} onPress={() => choose(t.id)}>
-          <Box>
-            {t.id === chosen ? (
-              <Text size="footnote" color="inverseText" bold underline>
+          {t.id === chosen ? (
+            <Box paddingX={1} {...rounded(surface, 'inverseText')}>
+              <Text size="footnote" color="text" bold>
                 {t.label}
               </Text>
-            ) : (
-              <Text size="footnote" color="inverseText" dimColor>
+            </Box>
+          ) : (
+            <Box paddingX={1}>
+              <Text size="footnote" color="inverseText">
                 {t.label}
               </Text>
-            )}
-          </Box>
+            </Box>
+          )}
         </Button>
       ))}
     </Box>
